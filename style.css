@@ -20,9 +20,15 @@ button,select,input{font:inherit;color:inherit}
 #q:focus{background:#fff;border-color:var(--blue)}
 #qres{position:absolute;top:100%;left:0;right:0;list-style:none;padding:0;background:#fff;border:1px solid var(--hair);border-top:0;border-radius:0 0 4px 4px;box-shadow:0 8px 20px rgba(20,38,59,.14);z-index:40}
 #qres:empty{display:none}
-#qres li{padding:6px 10px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
-#qres li small{color:var(--ink2)}
-#qres li[aria-selected=true],#qres li:hover{background:var(--tint)}
+#qres{min-width:min(400px,calc(100vw - 24px));max-height:min(70vh,520px);overflow-y:auto;padding:4px 0 6px}
+#qres .qh{padding:9px 12px 3px;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--ink2)}
+#qres .qh span{text-transform:none;letter-spacing:0;font-weight:400}
+#qres .qo{display:flex;align-items:baseline;gap:12px;padding:5px 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+#qres .qm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#qres .qm b{font-weight:700}
+#qres .qs{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--ink2)}
+#qres .qo[aria-selected=true],#qres .qo:hover{background:var(--tint)}
+#qres .qn{padding:7px 12px;font-size:12.5px;color:var(--ink2)}
 
 #history{display:flex;align-items:center;gap:14px;margin-left:auto}
 .hlabel{font-size:12px;color:var(--ink2)}
@@ -207,7 +213,6 @@ button,select,input{font:inherit;color:inherit}
 .lotlinks a:first-child:hover{background:var(--blue-dk)}
 .lotlist .r{cursor:pointer}
 .lotlist .r:not(.hd):hover{background:var(--tint)}
-#qres li em{font-style:normal;font-size:10.5px;color:#fff;background:#7E8C9A;border-radius:3px;padding:1px 5px;margin-right:6px}
 
 #tools .addb{font-weight:700;color:var(--blue)}
 #tools .addb,#tools #geoBtn{text-align:center;white-space:nowrap}

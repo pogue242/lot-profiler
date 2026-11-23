@@ -2844,9 +2844,11 @@ function wireExport(){
   $("#expGo").onclick=saveExport;
   addEventListener("keydown",e=>{ if (e.key==="Escape"&&!d.hidden) d.hidden=true; }); }
 
-const ADDR_WORDS={st:"street",str:"street",ave:"avenue",av:"avenue",rd:"road",pl:"place",blvd:"boulevard",pkwy:"parkway",dr:"drive",ln:"lane",ct:"court",
-  ter:"terrace",terr:"terrace",sq:"square",hwy:"highway",expy:"expressway",tpke:"turnpike",bway:"broadway",saint:"street",ste:"street",e:"east",w:"west",n:"north",s:"south"};
+const ADDR_WORDS={st:"street",str:"street",ave:"avenue",av:"avenue",avn:"avenue",rd:"road",pl:"place",blvd:"boulevard",pkwy:"parkway",pky:"parkway",dr:"drive",ln:"lane",ct:"court",
+  ter:"terrace",terr:"terrace",sq:"square",hwy:"highway",expy:"expressway",tpke:"turnpike",plz:"plaza",cres:"crescent",bway:"broadway",saint:"street",ste:"street",e:"east",w:"west",n:"north",s:"south",
+  first:"1",second:"2",third:"3",fourth:"4",fifth:"5",sixth:"6",seventh:"7",eighth:"8",ninth:"9",tenth:"10",eleventh:"11",twelfth:"12"};
 const DIRS=new Set(["e","w","n","s"]);
+const SUFFIX=new Set(["street","avenue","road","place","boulevard","parkway","drive","lane","court","terrace","square","highway","expressway","turnpike","plaza","crescent","way","walk","loop","path","slip","row","oval","alley"]);
 function normAddr(raw, partial){
   const t=raw.toLowerCase().replace(/(\d)-(\d)/g,"$1$2").replace(/[.,#']/g," ").replace(/\b(\d+)(st|nd|rd|th)\b/g,"$1").replace(partial?/(\d)(s|st|n|nd|r|rd|t|th)$/:/$^/,"$1").split(/\s+/).filter(Boolean);
   return t.map((w,k)=>{ const last=k===t.length-1, x=ADDR_WORDS[w];
@@ -2866,78 +2868,176 @@ function parseLookup(q){
   if (n.length===1 && boro==null && !kw) return null;
   return {boro, block:n[0], lot:n[1]};
 }
-const GEO_URL="https://geosearch.planninglabs.nyc/v2/autocomplete?text=", geoCache=new Map();
-const titleCase=s=>s.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
-async function geoSearch(text){
-  const key=text.trim().toLowerCase().replace(/\s+/g," ");
-  if (!geoCache.has(key)){ const ac=new AbortController(), to=setTimeout(()=>ac.abort(),4000);
-    const job=fetch(GEO_URL+encodeURIComponent(key),{signal:ac.signal}).then(r=>{ if(!r.ok) throw new Error(r.status); return r.json(); }).finally(()=>clearTimeout(to));
-    geoCache.set(key,job); job.catch(()=>geoCache.delete(key)); }
-  const d=await geoCache.get(key), P=st.P, out=[], seen=new Set();
-  for (const f of d.features||[]){ const p=f.properties||{}, pad=p.addendum&&p.addendum.pad, bbl=pad&&+pad.bbl;
-    if (!bbl||seen.has(bbl)) continue; seen.add(bbl);
-    const [lng,lat]=f.geometry.coordinates, i=P.bblIdx.get(bbl), b=bblParts(bbl), place=p.neighbourhood||p.locality||p.borough||"";
-    out.push({tag:"Address",bbl,label:titleCase(p.name||p.label||""),sub:`${place&&place!==BORO[b.boro]?place+", ":""}${BORO[b.boro]} ${b.block}-${b.lot}${i==null?" · not a PLUTO lot":""}`,
-      go:()=>{ if (i!=null) return peekLot(bbl,true); map.flyTo({center:[lng,lat],zoom:Math.max(map.getZoom(),17),duration:600}); toast(`${titleCase(p.name||"")} is BBL ${bbl}, which isn't a lot in PLUTO ${P.id}.`); }});
-    if (out.length>=6) break; }
-  return out;
+const titleCase=s=>s.toLowerCase().replace(/(^|[\s\-\/(])([a-z])/g,(m,p,c)=>p+c.toUpperCase());
+const ordinal=n=>{ const v=+n, t=v%100; return n+(t>=11&&t<=13?"th":["th","st","nd","rd"][v%10]||"th"); };
+const prettyStreet=s=>titleCase(s.toLowerCase().replace(/\b(\d+)(?= (street|avenue|road|drive|place|lane|terrace|court|walk|way|loop)\b)/g,m=>ordinal(m)));
+function prettyAddr(p){ const name=String(p.name||p.label||""), h=String(p.housenumber||"");
+  const out=h&&name.toLowerCase().startsWith(h.toLowerCase()+" ")?h+" "+prettyStreet(name.slice(h.length+1)):prettyStreet(name);
+  return out.replace(/\bB'way\b/g,"Broadway").replace(/\b([A-Z][a-z]{1,3})\b/g,w=>/[aeiouy]/i.test(w)?w:w.toUpperCase()); }
+const BORO_TAIL=[["staten island",5],["the bronx",2],["bronx",2],["brooklyn",3],["bklyn",3],["queens",4],["manhattan",1],["new york",1],["mn",1],["bx",2],["bk",3],["qn",4],["qns",4],["si",5]];
+function cleanQuery(raw){
+  let s=raw.toLowerCase().replace(/[’`]/g,"'").replace(/\s*&\s*|\s+\/\s+/g," & ").replace(/[;,]/g," , ").replace(/\s+/g," ").trim(), boro=null, cut=true;
+  s=s.replace(/\s(apt|apartment|unit|ste|suite|fl|floor|rm|room|ph|bsmt)\.?\s*#?\s*[a-z]?\d[a-z0-9-]*\b/g,"").replace(/\s(apt|apartment|unit|suite)\.?\s+[a-z]\b/g,"").replace(/\s#\s*[a-z0-9-]+/g,"");
+  while (cut){ cut=false; const before=s;
+    s=s.replace(/\s*,\s*$/,"").replace(/(\S)\s+\d{5}(-\d{4})?$/,"$1").replace(/\s+(usa|us|united states|ny|n\.y\.|nyc|new york city|new york state)$/,"");
+    for (const [w,c] of BORO_TAIL){ const m=new RegExp(`^(.+\\S)[\\s,]+${w.replace(" ","\\s+")}$`).exec(s); if (m&&!(w==="new york"&&m[1].split(" ").length<2)){ s=m[1]; boro=boro||c; break; } }
+    cut=s!==before; }
+  return {text:s.replace(/\s*,\s*/g," ").replace(/\s+/g," ").trim(), boro};
 }
+function splitAddr(n){ const m=/^(\d+[a-z]?)\s+(.+)$/.exec(n); return m&&!SUFFIX.has(m[2])?[m[1],m[2]]:["",n]; }
+function streetIndex(P){ if (P.streetIdx) return P.streetIdx; if (!P.addr) return null;
+  const N=P.addrNorm||(P.addrNorm=P.addr.map(a=>normAddr(a))), M=new Map();
+  for (let i=0;i<N.length;i++){ const s=splitAddr(N[i])[1]; if (!s) continue; const a=M.get(s); if (a) a.push(i); else M.set(s,[i]); }
+  return P.streetIdx=M; }
+function editDist(a,b,max){ if (Math.abs(a.length-b.length)>max) return max+1; let p2=null, p=Array.from({length:b.length+1},(_,j)=>j);
+  for (let i=1;i<=a.length;i++){ const c=[i]; let lo=i;
+    for (let j=1;j<=b.length;j++){ let v=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); if (i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1]) v=Math.min(v,p2[j-2]+1); c.push(v); if (v<lo) lo=v; }
+    if (lo>max) return max+1; p2=p; p=c; }
+  return p[b.length]; }
+function fixStreet(P,s){ const M=streetIndex(P); if (!M||!s) return null; if (M.has(s)) return s;
+  const dig=s.replace(/\D/g,""), max=s.length<=7?1:2; let best=null, bd=max+1, bc=0;
+  for (const [k,v] of M){ if (Math.abs(k.length-s.length)>max||k.replace(/\D/g,"")!==dig) continue; const d=editDist(s,k,max); if (d<bd||(d===bd&&v.length>bc)){ best=k; bd=d; bc=v.length; } }
+  return best; }
+function streetLots(P,s){ const M=streetIndex(P); if (!M) return [];
+  const c=[s,"west "+s,"east "+s,"north "+s,"south "+s]; if (!/ (street|avenue|road|place|boulevard|parkway|drive|lane|court|terrace)$/.test(s)) c.push(s+" street",s+" avenue",s+" road",s+" place");
+  let out=[]; for (const k of c){ const v=M.get(k); if (v) out=out.concat(v); }
+  if (!out.length){ const f=fixStreet(P,s); if (f) out=M.get(f); }
+  return out; }
+function crossings(P,a,b,boro){
+  const A=streetLots(P,a), B=streetLots(P,b), C=90, g=new Map(), key=(x,y)=>x+","+y, inB=i=>!boro||Math.floor(P.bbl[i]/1e9)===boro;
+  if (!A.length||!B.length) return [];
+  for (const j of B){ if (!inB(j)) continue; const k=key(Math.floor(P.X[j]/C),Math.floor(P.Y[j]/C)), L=g.get(k); if (L) L.push(j); else g.set(k,[j]); }
+  const pairs=[];
+  for (const i of A){ if (!inB(i)) continue; const cx=Math.floor(P.X[i]/C), cy=Math.floor(P.Y[i]/C);
+    for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++){ const L=g.get(key(cx+dx,cy+dy)); if (!L) continue;
+      for (const j of L){ if (j===i) continue; const d=Math.hypot(P.X[i]-P.X[j],P.Y[i]-P.Y[j]); if (d<=C) pairs.push([d,i,j]); } } }
+  pairs.sort((p,q)=>p[0]-q[0]); let out=[];
+  for (const [,i,j] of pairs){ const x=(P.X[i]+P.X[j])/2, y=(P.Y[i]+P.Y[j])/2; if (out.some(o=>Math.hypot(o.x-x,o.y-y)<600)) continue;
+    out.push({x,y,lng:(P.lng[i]+P.lng[j])/2,lat:(P.lat[i]+P.lat[j])/2,boro:Math.floor(P.bbl[i]/1e9),a:splitAddr(P.addrNorm[i])[1],b:splitAddr(P.addrNorm[j])[1]}); if (out.length>=3) break; }
+  if (map){ const c=map.getCenter(), d=o=>Math.hypot((o.lng-c.lng)*Math.cos(c.lat*Math.PI/180),o.lat-c.lat); out.sort((u,v)=>d(u)-d(v)); }
+  return out; }
+const GEO="https://geosearch.planninglabs.nyc/v2/", GEO_BOX="&boundary.rect.min_lon=-74.2923&boundary.rect.max_lon=-73.618&boundary.rect.min_lat=40.4772&boundary.rect.max_lat=40.9581", geoCache=new Map();
+function geoFetch(ep,text,focus){
+  const url=GEO+ep+"?text="+encodeURIComponent(text)+(ep==="search"?GEO_BOX+"&size=10":"")+(focus?`&focus.point.lat=${focus[1].toFixed(3)}&focus.point.lon=${focus[0].toFixed(3)}`:"");
+  if (!geoCache.has(url)){ const ac=new AbortController(), to=setTimeout(()=>ac.abort(),5000);
+    const job=fetch(url,{signal:ac.signal}).then(r=>{ if (!r.ok) throw new Error(r.status); return r.json(); }).then(d=>d.features||[]).finally(()=>clearTimeout(to));
+    geoCache.set(url,job); job.catch(()=>geoCache.delete(url)); }
+  return geoCache.get(url); }
+function parseAddr(c){ const m=/^(\d+(?:-\d+)?[a-z]?)\s+(.+)$/.exec(c); if (!m) return {street:normAddr(c,false)};
+  const st=normAddr(m[2],false); return SUFFIX.has(st)?{street:normAddr(c,false)}:{num:m[1].replace("-",""),rawNum:m[1],street:st}; }
+const looseSame=(a,b)=>a===b||a.includes(b)||b.includes(a)||a.split(" ").some(w=>w.length>=4&&b.split(" ").includes(w));
+function addrHits(P,fs,q,strict){ const out=[], seen=new Set();
+  for (const f of fs){ const p=f.properties||{}, pad=p.addendum&&p.addendum.pad, bbl=pad&&+pad.bbl; if (!bbl||!p.borough||seen.has(bbl)) continue;
+    if (strict&&q.num&&String(p.housenumber||"").replace("-","").toLowerCase()!==q.num) continue;
+    if (strict&&q.street&&!looseSame(normAddr(p.street||p.name||"",false),q.street)) continue;
+    seen.add(bbl); const [lng,lat]=f.geometry.coordinates, i=P.bblIdx.get(bbl), boro=Math.floor(bbl/1e9), label=prettyAddr(p), fs=normAddr(p.street||"",false);
+    const score=(q.num&&String(p.housenumber||"").replace("-","").toLowerCase()===q.num?2:0)+(q.street&&fs?(fs===q.street?3:editDist(fs,q.street,2)<=2?2:fs.startsWith(q.street)?1:0):0);
+    out.push({grp:"addr",boro,label,score,sub:BORO[boro]+(i==null?" · not a PLUTO lot":""),
+      go:()=>{ if (i!=null) return peekLot(bbl,true); map.flyTo({center:[lng,lat],zoom:Math.max(map.getZoom(),17),duration:600}); toast(`${label} is BBL ${bbl}, which isn't a lot in PLUTO ${P.id}.`); }}); }
+  const ranked=out.map((h,k)=>[h.score,k,h]).sort((x,y)=>y[0]-x[0]||x[1]-y[1]).map(x=>x[2]);
+  return (q.boro?ranked.filter(h=>h.boro===q.boro):ranked).slice(0,5); }
+async function addrSearch(P,c,q){
+  const named=/\b(manhattan|bronx|brooklyn|queens|staten island)\b/.test(c), txt=c+(q.boro&&!named?" "+BORO[q.boro].toLowerCase():"");
+  const fc=!q.boro&&map?[map.getCenter().lng,map.getCenter().lat]:null;
+  let h=addrHits(P,await geoFetch("autocomplete",txt,fc),q,false); if (h.length) return {h};
+  h=addrHits(P,await geoFetch("search",txt,fc),q,true); if (h.length) return {h};
+  const fx=q.num&&q.street&&fixStreet(P,q.street);
+  if (fx&&fx!==q.street){ const t2=(q.rawNum?q.rawNum+" ":"")+fx+(q.boro?" "+BORO[q.boro].toLowerCase():"");
+    h=addrHits(P,await geoFetch("autocomplete",t2,fc),{...q,street:fx},false); if (h.length) return {h,fixed:(q.rawNum?q.rawNum+" ":"")+prettyStreet(fx)}; }
+  return {h:[],near:q.num&&q.street?nearNumbers(P,q):[]}; }
+function nearNumbers(P,q){ const L=streetLots(P,q.street), num=parseInt(q.num,10), near=[];
+  for (const i of L){ if (q.boro&&Math.floor(P.bbl[i]/1e9)!==q.boro) continue; const h=parseInt(P.addrNorm[i],10); if (!(h>=0)) continue; near.push([Math.abs(h-num)+((h-num)%2?1e6:0),i]); }
+  return near.sort((x,y)=>x[0]-y[0]).slice(0,3).map(([,i])=>({grp:"addr",label:niceAddr(P.addr[i]),sub:`${BORO[Math.floor(P.bbl[i]/1e9)]} · closest number listed`,go:()=>peekLot(Math.round(P.bbl[i]),true)})); }
+function localAddr(P,q,boro){ if (!P.addrLower) return [];
+  const A=P.addrLower, N=P.addrNorm||(P.addrNorm=P.addr.map(a=>normAddr(a))), nq=normAddr(q,true), out=[], inB=i=>!boro||Math.floor(P.bbl[i]/1e9)===boro;
+  for (let i=0;i<A.length&&out.length<5;i++) if (inB(i)&&(A[i].startsWith(q)||N[i].startsWith(nq))) out.push(i);
+  return out.map(i=>({grp:"addr",label:niceAddr(P.addr[i]),sub:BORO[Math.floor(P.bbl[i]/1e9)],go:()=>peekLot(Math.round(P.bbl[i]),true)})); }
+const NBHD_ALIAS={lic:"long island city",ues:"upper east side",uws:"upper west side",les:"lower east side",fidi:"financial district",bedstuy:"bedford stuyvesant","bed stuy":"bedford stuyvesant",
+  wburg:"williamsburg",billyburg:"williamsburg",pls:"prospect lefferts",plg:"prospect lefferts","hells kitchen":"hell s kitchen",hk:"hell s kitchen",soho:"soho",noho:"noho",dumbo:"dumbo",
+  "bk heights":"brooklyn heights",stuy:"stuyvesant",ridgewood:"ridgewood",ews:"east williamsburg",ew:"east williamsburg"};
+const AREA_SUB={nta:"Neighborhood",tract:"Census tract",cd:"Community district",cdta:"CDTA",boro:"Borough"}, NTA_BORO={MN:1,BX:2,BK:3,QN:4,SI:5};
+const akey=s=>s.toLowerCase().replace(/[^a-z0-9.]+/g," ").trim();
+function areaHit(a){ const b=areaBoro(a);
+  return {grp:"place",label:a.name,sub:AREA_SUB[a.kind]+(b&&a.kind!=="tract"&&a.kind!=="boro"&&!a.name.includes(BORO[b])?", "+BORO[b]:""),
+    go:()=>{ if (GEO_KINDS[a.kind]) st.geoKind=a.kind; setMode(a.kind==="nta"?"area":a.kind==="tract"?"tract":"geo"); select({type:"area",kind:a.kind,code:a.code},true,{map:true}); }}; }
+const BORO_RX="manhattan|mn|bronx|the bronx|bx|brooklyn|bklyn|bk|queens|qns|qn|staten island|si";
+const boroOf=w=>{ if (!w) return null; w=w.replace(/\s+/g," "); return BORO_WORD[w]||({"the bronx":2,bklyn:3,qns:4})[w]||null; };
+function codeHits(P,c,boro0){ const out=[], add=(k,code)=>{ const i=P.areaIdx.get(k+":"+code); if (i!=null&&!out.some(h=>h.code===k+code)) out.push({...areaHit(P.areas[i]),code:k+code}); };
+  let m;
+  if ((m=new RegExp(`^(?:(${BORO_RX})\\s*)?(?:cd|cb|community\\s+(?:district|board)|district|board)\\s*#?(\\d{1,3})(?:\\s+(${BORO_RX}))?$`).exec(c))){ const n=+m[2], b=boroOf(m[1]||m[3])||boro0;
+    if (n>100) add("cd",String(n)); else if (b) add("cd",String(b*100+n)); else for (let k=1;k<=5;k++) add("cd",String(k*100+n)); }
+  if ((m=new RegExp(`^(mn|bx|bk|qn|si)\\s*(\\d{1,2})$`).exec(c))){ const b=boroOf(m[1]), n=+m[2], ct=()=>add("cdta",m[1].toUpperCase()+String(n).padStart(2,"0")); if (m[2].length===2) ct(); add("cd",String(b*100+n)); ct(); }
+  if ((m=new RegExp(`^(?:(${BORO_RX})\\s+)?(?:census\\s+)?(?:tract|ct)\\s*(\\d{1,4}(?:\\.\\d{1,2})?)(?:\\s+(${BORO_RX}))?$`).exec(c))){ const t=String(Math.round(+m[2]*100)).padStart(6,"0"), b=boroOf(m[1]||m[3])||boro0;
+    for (let k=1;k<=5;k++) if (!b||b===k) add("tract",k+t); }
+  return out; }
+const areaBoro=a=>a.kind==="nta"||a.kind==="cdta"?NTA_BORO[a.code.slice(0,2)]:a.kind==="cd"?Math.floor(+a.code/100):a.kind==="tract"||a.kind==="boro"?+a.code[0]:null;
+function placeHits(P,c,boro){ if (!P.areas||c.length<3) return []; let q=akey(c); q=NBHD_ALIAS[q]||q; const qs=" "+q, rank={nta:0,boro:1,cdta:2,cd:3}, out=[];
+  for (const a of P.areas){ if (!a.name||a.kind==="tract"||rank[a.kind]==null) continue; if (boro&&a.kind!=="boro"&&areaBoro(a)!==boro) continue;
+    const n=" "+akey(a.name); if (n.includes(qs)) out.push([n.startsWith(qs)?0:1,rank[a.kind],a]); }
+  return out.sort((x,y)=>x[0]-y[0]||x[1]-y[1]).slice(0,5).map(x=>areaHit(x[2])); }
+function stationHits(c){ if (!st.T||c.length<2) return []; const q=c, sq=normAddr(q.replace(/-/g," "),true), out=[];
+  const net=/^(lirr|long island rail ?road|metro.?north|mnr|path)$/.test(q)?(/^(lirr|long)/.test(q)?"LIRR":/^path/.test(q)?"PATH":"MNR"):null;
+  const ok=n=>{ const a=n.toLowerCase(), b=normAddr(n.replace(/-/g," "),false); return a.startsWith(q)||b.startsWith(sq)?2:a.includes(q)||b.includes(sq)?1:0; };
+  if (!net) st.T.stations.forEach((s,k)=>{ const r=ok(s.name); if (r) out.push([r,{grp:"station",label:s.name,sub:s.routes.join(" "),go:()=>{ map.flyTo({center:[s.lng,s.lat],zoom:16,duration:700}); map.once("moveend",()=>stationPopup(k)); }}]); });
+  st.T.other.forEach((s,k)=>{ const r=net?(s.net===net?1:0):ok(s.name); if (r) out.push([r,{grp:"station",label:s.name,sub:netLabel(s),go:()=>{ map.flyTo({center:[s.lng,s.lat],zoom:16,duration:700}); map.once("moveend",()=>otherPopup(k)); }}]); });
+  return out.sort((a,b)=>b[0]-a[0]).slice(0,net?8:4).map(x=>x[1]); }
+function lotHits(P,raw){ const lk=parseLookup(raw), out=[]; if (!lk) return out;
+  const lotHit=i=>{ const p=bblParts(P.bbl[i]); return {grp:"lot",label:addrOf(P,i)||"BBL "+Math.round(P.bbl[i]),sub:`${BORO[p.boro]} block ${p.block}, lot ${p.lot}`,go:()=>peekLot(Math.round(P.bbl[i]),true)}; };
+  if (lk.bbl){ const i=P.bblIdx.get(lk.bbl); if (i!=null) out.push(lotHit(i)); else out.push({grp:"lot",none:true,label:`No lot with BBL ${lk.bbl}`,sub:"",go:()=>{}}); return out; }
+  for (const key of P.blockIdx.keys()){ if (key%1e5!==lk.block||(lk.boro!=null&&Math.floor(key/1e5)!==lk.boro)) continue;
+    if (lk.lot!=null){ const i=P.bblIdx.get(key*1e4+lk.lot); if (i!=null) out.push(lotHit(i)); }
+    else out.push({grp:"lot",label:blockName(key),sub:`${fmt(P.blkCount[P.blockIdx.get(key)])} lots`,go:()=>{ setMode("block"); select({type:"blocks",keys:[key]},true,{map:true}); }}); }
+  if (!out.length) out.push({grp:"lot",none:true,label:`No ${lk.lot!=null?"lot":"block"} ${lk.block}${lk.lot!=null?"-"+lk.lot:""}${lk.boro?" in "+BORO[lk.boro]:""}`,sub:"",go:()=>{}});
+  return out.slice(0,6); }
+function pointHit(P,c){ const m=/^(-?\d{1,3}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)$/.exec(c); if (!m) return null; let a=+m[1], b=+m[2]; if (Math.abs(a)>Math.abs(b)) [a,b]=[b,a];
+  const lat=a, lng=b; if (lat<40.4||lat>41.1||lng<-74.4||lng>-73.5) return null;
+  return {grp:"lot",label:`${lat.toFixed(5)}, ${lng.toFixed(5)}`,sub:"Point on the map",go:()=>{ map.flyTo({center:[lng,lat],zoom:Math.max(map.getZoom(),17),duration:600});
+    map.once("moveend",()=>{ const f=map.queryRenderedFeatures(map.project([lng,lat]),{layers:["lots"]}); if (f.length) peekLot(Math.round(P.bbl[f[0].id]),false); }); }}; }
+function crossHits(P,c,boro){ const m=/^(?:corner of\s+)?(.+?)\s+(?:and|&|at|@|x)\s+(.+)$/.exec(c); if (!m||!P.addrNorm&&!P.addr) return null;
+  const a=normAddr(m[1],false), b=normAddr(m[2],false); if (splitAddr(a)[0]||splitAddr(b)[0]||/^\d+$/.test(a)||/^\d+$/.test(b)) return null;
+  return crossings(P,a,b,boro).map(x=>({grp:"cross",label:`${prettyStreet(x.a)} & ${prettyStreet(x.b)}`,sub:BORO[x.boro],
+    go:()=>map.flyTo({center:[x.lng,x.lat],zoom:Math.max(map.getZoom(),17.5),duration:700})})); }
+const hlRx=raw=>{ const t=[...new Set(raw.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=2))].sort((a,b)=>b.length-a.length); return t.length?new RegExp(`(^|[^a-z0-9])(${t.join("|")})`,"gi"):null; };
 function buildSearch(){
-  const inp=$("#q"), res=$("#qres"); let hits=[], cur=-1, t=null, seq=0, pending=false, wantGo=false, typing=false;
-  const draw=()=>{ inp.setAttribute("aria-expanded",String(hits.length>0)); if (cur>=0) inp.setAttribute("aria-activedescendant","qr-"+cur); else inp.removeAttribute("aria-activedescendant");
-    res.innerHTML=hits.map((h,k)=>`<li role="option" id="qr-${k}" data-k="${k}" aria-selected="${k===cur}"><span><em>${h.tag}</em>${esc(h.label)}</span><small>${esc(h.sub||"")}</small></li>`).join(""); };
-  const P=()=>st.P;
-  const go=h=>{ res.innerHTML=""; inp.setAttribute("aria-expanded","false"); h.go(); if (h.tag!=="None"&&h.tag!=="…") setTimeout(()=>$("#areaName").focus({preventScroll:false}),60); };
-  const lotHit=i=>({tag:"Lot",label:addrOf(P(),i)||"BBL "+Math.round(P().bbl[i]),sub:(()=>{const p=bblParts(P().bbl[i]);return `${BORO[p.boro]} ${p.block}-${p.lot}`;})(),
-    go:()=>peekLot(Math.round(P().bbl[i]),true)});
-  inp.oninput=()=>{ clearTimeout(t); typing=true; t=setTimeout(()=>{ typing=false; const raw=inp.value.trim(), q=raw.toLowerCase().replace(/\s+/g," "); cur=-1; hits=[];
-    if (q.length<2){ wantGo=false; return draw(); }
-    const lk=parseLookup(raw);
-    if (lk && lk.bbl){ const i=P().bblIdx.get(lk.bbl); if (i!=null) hits.push(lotHit(i)); }
-    else if (lk){ const keys=[...P().blockIdx.keys()].filter(k=>k%1e5===lk.block&&(lk.boro==null||Math.floor(k/1e5)===lk.boro));
-      for (const key of keys){
-        if (lk.lot!=null){ const bbl=key*1e4+lk.lot, i=P().bblIdx.get(bbl); if (i!=null) hits.push(lotHit(i)); }
-        else hits.push({tag:"Block",label:blockName(key),sub:`${fmt(P().blkCount[P().blockIdx.get(key)])} lots`,go:()=>{ setMode("block"); select({type:"blocks",keys:[key]},true,{map:true}); }}); }
-      if (!hits.length) hits.push({tag:"None",label:`No ${lk.lot!=null?"lot":"block"} ${lk.block}${lk.lot!=null?"-"+lk.lot:""} in the loaded data`,go:()=>{}}); }
-    const sq=normAddr(q,true), netQ=/^(lirr|long island rail ?road|metro.?north|mnr|path)$/.test(q)?(/^(lirr|long)/.test(q)?"LIRR":/^path/.test(q)?"PATH":"MNR"):null;
-    if (st.T && q.length>=2) st.T.other.forEach((s,k)=>{ if (hits.length<12 && (netQ?s.net===netQ:(s.name.toLowerCase().includes(q)||normAddr(s.name,false).includes(sq)))) hits.push({tag:"Station",label:s.name,sub:netLabel(s),go:()=>{ map.flyTo({center:[s.lng,s.lat],zoom:16,duration:700}); map.once("moveend",()=>otherPopup(k)); }}); });
-    if (st.T && q.length>=2 && !netQ){ st.T.nameLower.forEach((n,k)=>{ if (hits.length<10 && (n.includes(q)||normAddr(n,false).includes(sq))){ const s=st.T.stations[k];
-      hits.push({tag:"Station",label:s.name,sub:s.routes.join(" "),go:()=>{ map.flyTo({center:[s.lng,s.lat],zoom:16,duration:700}); map.once("moveend",()=>stationPopup(k)); }}); } }); }
-    let qa=q.replace(/,/g," ").replace(/\s+/g," ").trim(), boroF=null;
-    { let m2; if ((m2=/\s(\d{5})$/.exec(qa))) qa=qa.slice(0,m2.index).trim();
-      qa=qa.replace(/\s(ny|new york|nyc)$/,"").trim();
-      const BW={manhattan:1,"new york":1,bronx:2,"the bronx":2,brooklyn:3,queens:4,"staten island":5};
-      for (const [w,c] of Object.entries(BW)) if (qa.endsWith(" "+w)&&qa.split(" ").length>2){ qa=qa.slice(0,-w.length-1).trim(); boroF=c; break; }
-      if ((m2=/\s(\d{5})$/.exec(qa))) qa=qa.slice(0,m2.index).trim(); }
-    const inBoro=i=>boroF==null||Math.floor(P().bbl[i]/1e9)===boroF;
-    if (q.length>=3 && P().areas){ let na=0; P().areas.forEach(a=>{ if (na<4 && a.name && (a.name.toLowerCase().includes(q)||(a.kind==="tract"&&a.code===q))){ na++;
-      hits.push({tag:{nta:"NTA",tract:"Tract",cd:"CD",cdta:"CDTA",boro:"Borough"}[a.kind],label:a.name,sub:KIND_NAME[a.kind],go:()=>{ if (GEO_KINDS[a.kind]) st.geoKind=a.kind; setMode(a.kind==="nta"?"area":a.kind==="tract"?"tract":"geo"); select({type:"area",kind:a.kind,code:a.code},true,{map:true}); }}); } }); }
-    const base=hits; hits=[];
-    if (q.length>=3 && !P().addrLower) hits.push({tag:"…",label:"Addresses are still loading",go:()=>{}});
-    if (qa.length>=3 && P().addrLower){ const A=P().addrLower, N=P().addrNorm||(P().addrNorm=P().addr.map(a=>normAddr(a))), nq=normAddr(qa,true), starts=[], has=[];
-      const bq=" "+nq;
-      for (let i=0;i<A.length&&starts.length<8;i++){ if (!inBoro(i)) continue; const s=A[i], n=N[i]; if(s.startsWith(qa)||n.startsWith(nq)) starts.push(i); else if(has.length<8&&((" "+s).includes(" "+qa)||(" "+n).includes(bq))) has.push(i); }
-      starts.concat(has).slice(0,8).forEach(i=>hits.push(lotHit(i)));
-      const m=/^(\d+)\s+(.+\S)$/.exec(normAddr(qa,false));
-      if (!starts.length && m && m[2].split(" ").length>=2){ const num=+m[1], tail=" "+m[2], near=[];
-        for (let i=0;i<N.length;i++){ const n=N[i]; if (!n.endsWith(tail)||!inBoro(i)) continue; const h=parseInt(n,10); if (!(h>=0)||n.length!==String(h).length+tail.length) continue;
-          near.push([Math.abs(h-num)+((h-num)%2?1e6:0),i]); }
-        near.sort((x,y)=>x[0]-y[0]).slice(0,3).forEach(([,i])=>hits.push({...lotHit(i),tag:"Nearby"})); } }
-    const local=hits, addrFirst=/^\d/.test(qa), my=++seq;
-    const show=ad=>{ if (my!==seq) return; pending=false; const rest=ad.length?[]:local;
-      hits=addrFirst?[...ad,...base,...rest]:[...base,...ad,...rest];
-      if (!hits.length && q.length>=3 && P().addrLower) hits.push({tag:"None",label:"No address, BBL, block or station matches",sub:"Check the spelling, or try the street without the number",go:()=>{}});
-      hits=hits.slice(0,12); cur=-1; draw(); if (wantGo){ wantGo=false; if (hits[0]&&hits[0].tag!=="None") go(hits[0]); } };
-    if (lk || qa.length<3 || !/[a-z]/.test(qa)) return show([]);
-    hits=[...base]; pending=true; draw();
-    geoSearch(raw).then(show,()=>{ if (my!==seq) return; pending=false; hits=[...base,...local]; if (!hits.length && q.length>=3 && P().addrLower) hits.push({tag:"None",label:"No address, BBL, block or station matches",sub:"Address lookup is offline; PLUTO lists one address per lot",go:()=>{}}); hits=hits.slice(0,12); cur=-1; draw(); if (wantGo){ wantGo=false; if (hits[0]&&hits[0].tag!=="None") go(hits[0]); } }); },70); };
-  inp.onkeydown=e=>{ if (e.key==="Enter"&&(typing||pending)){ wantGo=true; e.preventDefault(); return; } if(!hits.length) return;
-    if (e.key==="ArrowDown"){ cur=Math.min(hits.length-1,cur+1); draw(); e.preventDefault(); }
-    else if (e.key==="ArrowUp"){ cur=Math.max(0,cur-1); draw(); e.preventDefault(); }
-    else if (e.key==="Enter") go(hits[Math.max(0,cur)]);
-    else if (e.key==="Escape"){ hits=[]; draw(); } };
-  res.onmousedown=e=>{ const li=e.target.closest("li"); if(li){ e.preventDefault(); go(hits[+li.dataset.k]); } };
-  inp.onblur=()=>setTimeout(()=>{ res.innerHTML=""; },150);
+  const inp=$("#q"), res=$("#qres"); let hits=[], cur=-1, t=null, seq=0, pending=false, wantGo=false, typing=false, fixed="", raw="";
+  const HEAD={addr:"Addresses",cross:"Intersections",lot:"Lots",place:"Areas",station:"Stations"};
+  const draw=()=>{ const rx=hlRx(raw), hl=s=>{ const e=esc(s); return rx?e.replace(rx,(m,p,w)=>p+"<b>"+w+"</b>"):e; };
+    inp.setAttribute("aria-expanded",String(hits.length>0||pending)); if (cur>=0) inp.setAttribute("aria-activedescendant","qr-"+cur); else inp.removeAttribute("aria-activedescendant");
+    let html="", g=null;
+    hits.forEach((h,k)=>{ if (h.grp!==g){ g=h.grp; html+=`<li class="qh" role="presentation">${HEAD[g]}${g==="addr"&&fixed?` <span>for ${esc(fixed)}</span>`:""}</li>`; }
+      html+=h.none?`<li class="qn" role="presentation">${esc(h.label)}</li>`:`<li class="qo" role="option" id="qr-${k}" data-k="${k}" aria-selected="${k===cur}"><span class="qm">${hl(h.label)}</span><span class="qs">${esc(h.sub||"")}</span></li>`; });
+    if (pending) html+=`<li class="qn" role="presentation">Looking up addresses…</li>`;
+    else if (!hits.length&&raw.length>=3) html+=`<li class="qn" role="presentation">No matches for “${esc(raw)}”${/^1[01]\d{3}$/.test(raw)?". ZIP codes aren't searchable; try an address or neighborhood.":""}</li>`;
+    res.innerHTML=html; };
+  const go=h=>{ if (!h||h.none) return; res.innerHTML=""; hits=[]; inp.setAttribute("aria-expanded","false"); inp.value=h.label; h.go(); setTimeout(()=>{ const a=$("#areaName"); if (a) a.focus({preventScroll:false}); else inp.blur(); },60); };
+  const order=(list,numFirst)=>{ const o=numFirst?["addr","cross","lot","place","station"]:["place","station","cross","addr","lot"]; return list.map((h,k)=>[o.indexOf(h.grp),k,h]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]); };
+  const finish=()=>{ cur=hits.findIndex(h=>!h.none); if (cur<0) cur=-1; draw(); if (wantGo&&!pending){ wantGo=false; go(hits.find(h=>!h.none)); } };
+  const run=()=>{ typing=false; const P=st.P, my=++seq; raw=inp.value.trim(); fixed=""; hits=[]; pending=false; cur=-1;
+    if (raw.length<2){ wantGo=false; return draw(); }
+    const {text:c, boro}=cleanQuery(raw), numFirst=/^\d/.test(c), pt=pointHit(P,c);
+    if (pt){ hits=[pt]; return finish(); }
+    const lots=lotHits(P,raw), codes=codeHits(P,c,boro), cross=crossHits(P,c,boro);
+    const seenL=new Set(), local=[...lots,...(cross||[]),...codes,...placeHits(P,c,boro),...stationHits(c)].filter(h=>{ const k=h.grp+h.label; if (seenL.has(k)) return false; seenL.add(k); return true; });
+    const cap=h=>!numFirst&&local.some(x=>x.grp==="place"||x.grp==="station")?h.slice(0,3):h;
+    const lk=parseLookup(raw), wantAddr=!lk&&!codes.length&&!(cross&&cross.length)&&c.length>=3&&/[a-z]/.test(c);
+    hits=order(local,numFirst);
+    if (!wantAddr) return finish();
+    pending=true; draw();
+    const aText=cross?c.split(/\s+(?:and|&|at|@|x)\s+/)[0].replace(/^corner of\s+/,""):c, q={...parseAddr(aText),boro};
+    addrSearch(P,aText,q).then(r=>{ if (my!==seq) return; pending=false; fixed=r.fixed||""; hits=order([...local,...cap(r.h.length?r.h:r.near)],numFirst); finish(); },
+      ()=>{ if (my!==seq) return; pending=false; hits=order([...local,...localAddr(P,c,boro)],numFirst); finish(); }); };
+  inp.oninput=()=>{ clearTimeout(t); typing=true; t=setTimeout(run,110); };
+  inp.onkeydown=e=>{ const opts=hits.map((h,k)=>h.none?-1:k).filter(k=>k>=0);
+    if (e.key==="Enter"){ e.preventDefault(); if (typing||pending){ wantGo=true; return; } if (cur>=0) go(hits[cur]); else if (opts.length) go(hits[opts[0]]); return; }
+    if (!opts.length) return;
+    if (e.key==="ArrowDown"){ const n=opts.find(k=>k>cur); cur=n==null?opts[opts.length-1]:n; draw(); e.preventDefault(); }
+    else if (e.key==="ArrowUp"){ const p=[...opts].reverse().find(k=>k<cur); cur=p==null?opts[0]:p; draw(); e.preventDefault(); }
+    else if (e.key==="Escape"){ hits=[]; pending=false; raw=""; draw(); } };
+  inp.onfocus=()=>{ if (inp.value.trim().length>=2&&!hits.length) run(); };
+  res.onmousedown=e=>{ const li=e.target.closest("li.qo"); if (li){ e.preventDefault(); go(hits[+li.dataset.k]); } };
+  inp.onblur=()=>setTimeout(()=>{ res.innerHTML=""; inp.setAttribute("aria-expanded","false"); hits=[]; },150);
+  const warm=P=>P.addrReady&&P.addrReady.then(()=>setTimeout(()=>{ try{ streetIndex(P); }catch(_){} },1500));
+  warm(st.P);
 }
 
 function openGuide(on){
