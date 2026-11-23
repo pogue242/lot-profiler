@@ -17,6 +17,15 @@ const UB_STARTS = [1,2,3,4,5,10,20,50,100];
 const UB_ZERO = "#F1E9DA", UB_NONE = 254, UB_UNK = 255;
 const YB_CLASSES = [["Before 1900",0,1900,"#243A73"],["1900–1929",1900,1930,"#2F78B0"],
   ["1930–1960",1930,1961,"#4FB3BF"],["1961–1989",1961,1990,"#A6D8A8"],["1990 or later",1990,9999,"#EEDC5B"]];
+const YB_BR0=[1900,1930,1961,1990];
+const lerpHex=(a,b,t)=>"#"+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t).toString(16).padStart(2,"0")).join("");
+const lerpCols=(c,n)=>n===c.length?[...c]:n===1?[c[Math.floor(c.length/2)]]:Array.from({length:n},(_,i)=>{ const x=i*(c.length-1)/(n-1), k=Math.min(c.length-2,Math.floor(x)); return lerpHex(c[k],c[k+1],x-k); });
+function ybBr(){ return (typeof st!=="undefined"&&st.map&&st.map.ybBr)||YB_BR0; }
+function ybClass(y){ const B=ybBr(); let k=0; while (k<B.length&&y>=B[k]) k++; return k; }
+const ybClassExpr=x=>["case",["<=",x,0],99,["step",x,0,...ybBr().flatMap((b,k)=>[b,k+1])]];
+function ybRebuild(){ const B=ybBr(), n=B.length+1, old=YB_CLASSES.map(c=>c[3]); YB_CLASSES.length=0;
+  for (let k=0;k<n;k++){ const lo=k?B[k-1]:0, hi=k<n-1?B[k]:9999;
+    YB_CLASSES.push([n===1?"Any year":k===0?`Before ${hi}`:k===n-1?`${lo} or later`:hi-1===lo?String(lo):`${lo}–${hi-1}`,lo,hi,old[k]||"#999999"]); } }
 const DECADES = ["<1900","1900s","1910s","1920s","1930s","1940s","1950s","1960s","1970s","1980s","1990s","2000s","2010s","2020s"];
 
 const SCHEMES = {
@@ -29,14 +38,14 @@ const SCHEMES = {
   spectral:{name:"Spectral (most contrast)", c:["#5E4FA2","#3288BD","#66C2A5","#ABDDA4","#E6F598","#FEE08B","#FDAE61","#F46D43","#D53E4F"]},
   distinct:{name:"Distinct colors", c:["#4E79A7","#F28E2B","#E15759","#76B7B2","#59A14F","#EDC948","#B07AA1","#FF9DA7","#9C755F","#BAB0AC"]}};
 const LU_SCHEMES={standard:[...LU_COLORS], muted:["#F7E08A","#F2A93B","#C4692A","#EC7B62","#C8323B","#9A6FAA","#B8B2CC","#5B93C4","#77B36B","#C9C9C0","#80807A","#DEDBD2"]};
-const UB_MAP=[...UB_RAMP], UB_DIV0=Array(8).fill(true);
+const UB_MAP=[...UB_RAMP];
 const UB_BASE=[...UB_RAMP], YB_BASE=YB_CLASSES.map(c=>c[3]), FC_BASE=[...FC_COLORS];
 const schemeDefault=v=>v==="lu"?"standard":"spectral";
 const schemeOf=v=>(st.colors.scheme[v]||schemeDefault(v));
 const hasStandard=v=>["yb","fc","zn","fd"].includes(v);
 const schemeChoices=v=>v==="lu"?[["standard","Official (ZoLa)"],["muted","Muted"]]:v==="dq"||v==="zc"?[]:[...(hasStandard(v)?[["standard","Standard"]]:[]),
   ...Object.entries(SCHEMES).filter(([k])=>v==="zn"?["distinct","spectral","viridis","ylorrd"].includes(k):(k!=="distinct"||CAT_VIEWS.has(v)||v==="yb")).map(([k,x])=>[k,x.name])];
-const sample=(c,n,cyc)=>!cyc&&c.length>=n&&n>1?Array.from({length:n},(_,i)=>c[Math.round(i*(c.length-1)/(n-1))]):Array.from({length:n},(_,i)=>c[i%c.length]);
+const sample=(c,n,cyc)=>!cyc&&c.length<n&&n>1?lerpCols(c,n):!cyc&&c.length>=n&&n>1?Array.from({length:n},(_,i)=>c[Math.round(i*(c.length-1)/(n-1))]):Array.from({length:n},(_,i)=>c[i%c.length]);
 const FL_CLASSES=[["1 floor",1],["2 floors",2],["3 floors",3],["4–5 floors",4],["6–9 floors",6],["10–19 floors",10],["20–39 floors",20],["40 floors or more",40]];
 const FL_BASE=sample(SCHEMES.spectral.c,8), FL_COLORS=[...FL_BASE];
 const flClass=f=>f>0?FL_CLASSES.reduce((k,c,j)=>f>=c[1]?j:k,0):8;
@@ -47,7 +56,7 @@ const RAMPS = {blues:["#EEF4FA","#C3DAEE","#86B6DC","#4A8CC6","#1F5E9E","#0B3566
   viridis:["#440154","#414487","#2A788E","#22A884","#7AD151","#FDE725"],
   magma:["#FCFDBF","#FE9F6D","#DE4968","#8C2981","#3B0F70","#000004"]};
 const RANGE_DEFAULT = {bf:[0,4], mf:[0,6], fd:[-1,3]};
-const VIEW_LABEL = {fl:"Floors",dq:"PLUTO data issues",lu:"Land use",ub:"Units per building",zn:"Zoning district",fc:"FAR capacity category",zc:"Use and bulk vs zoning",
+const VIEW_LABEL = {fl:"Floors",dq:"PLUTO data issues",lu:"Land use",ub:"Units per lot",zn:"Zoning district",fc:"FAR capacity category",zc:"Use and bulk vs zoning",
   bf:"Built FAR",mf:"Maximum FAR",fd:"Unused FAR (maximum minus built)",yb:"Year built"};
 const CAT_VIEWS = new Set(["lu","ub","fc","zn","dq","fl","zc"]);
 const DQ_NAMES=["No issue found","Built FAR above 1.5× the floor count","Unit count doesn't fit the building"];
@@ -85,13 +94,13 @@ const bullet = r => `<span class="rb${MTA[r]==="#FCCC0A"?" dark":""}" style="bac
 const st = {
   releases:[], packs:new Map(), P:null, C:null, T:null, sels:[], view:"all", addMode:false, tapMode:null, addTo:null, combine:null, prevSel:null, pending:null,
   walk:{from:"pt",m:804.672}, lines:[], draft:null, mode:"view", peek:null, ownerShown:new Set(), colorBy:"lu", radiusPreset:804.672, clip:"touch", geoKind:"cd", base:null, curIdx:null,
-  rules:[], ruleForm:null, bldg:{on:false,color:"h",d3:false,over:0},
-  opts:{park:"part", style:"pies", size:"s", rules:[], ub0:false, luExcl:new Set(), boroExcl:new Set(), dq:{mode:"pluto"}, div:Array(8).fill(true), sort:{}, shut:new Set(["districts","misc","links"]), hideCat:{}, cmpMetric:{}, cmpRel:"cur",
+  rules:[], ruleForm:null, bldg:{on:false,color:"h",d3:false,hl:"off",a:null,b:null,oth:"dim",hid:{h:new Set(),y:new Set(),lu:new Set(),ub:new Set(),gray:new Set()}},
+  opts:{park:"part", style:"pies", size:"s", rules:[], ub0:false, luExcl:new Set(), boroExcl:new Set(), dq:{mode:"pluto"}, ubS:[...UB_STARTS], sort:{}, shut:new Set(["districts","misc","links"]), hideCat:{}, cmpMetric:{}, cmpRel:"cur",
         order:["pop","acs","lu","ub","fl","fc","zc","age","zone","mix","list"]},
   map:{lotZ:(()=>{ try{ const z=+localStorage.getItem("lp-lot-zoom"); return LOT_ZOOMS.includes(z)?z:LOT_DEFAULT; }catch(_){ return LOT_DEFAULT; } })(), blockAgg:{cat:"area",num:"mean",yb:"median",fl:"area",dq:"any"},
        opacity:0.85, fill:true, lotLines:true, labels:true, basemap:"map", ntas:true, tracts:false, dim:true,
-       colorsOff:false, ubDiv:(()=>{ try{ const d=JSON.parse(localStorage.getItem("lp-ub-div")||"null"); if (Array.isArray(d)&&d.length===8) return d.map(Boolean); }catch(_){} return [...UB_DIV0]; })(),
-       hidden:{lu:new Set(),ub:new Set(),fc:new Set(),zc:new Set(),zn:new Set(),dq:new Set(),fl:new Set()}, range:{...RANGE_DEFAULT}, ramp:"blues",
+       colorsOff:false, ubStarts:(()=>{ try{ const d=JSON.parse(localStorage.getItem("lp-ub-starts")||"null"); if (Array.isArray(d)&&d.length&&d.every(x=>Number.isInteger(x)&&x>0)) return ubClean(d);
+         const v=JSON.parse(localStorage.getItem("lp-ub-div")||"null"); if (Array.isArray(v)&&v.length===8) return [1,...UB_STARTS.slice(1).filter((x,i)=>v[i])]; }catch(_){} return [...UB_STARTS]; })(), ybBr:(()=>{ try{ const d=JSON.parse(localStorage.getItem("lp-yb-br")||"null"); if (Array.isArray(d)&&d.every(x=>Number.isInteger(x)&&x>1700&&x<2100)) return [...new Set(d)].sort((a,b)=>a-b); }catch(_){} return [...YB_BR0]; })(), hidden:{lu:new Set(),ub:new Set(),fc:new Set(),zc:new Set(),zn:new Set(),dq:new Set(),fl:new Set(),yb:new Set()}, zdHid:new Set(), range:{...RANGE_DEFAULT}, ramp:"blues",
        ntaNames:true, sub:{lines:true, rail:true, stations:true, names:false, entrances:true, platforms:true}, bus:{stops:false, routes:false}, rings:0,
        zon:{zd:false, co:false, sp:false, ss:false, lh:false, labels:true, mih:false, ih:false, tz:false, fr:false, ed:false, ldg:false, cz:false, wap:false, uwa:false, apj:false}},
   specs:{},
@@ -682,19 +691,33 @@ function selTitle(P, sel, count){
   return ["Drawn area", `${fmt(count)} lots ${ph} the boundary`];
 }
 
-function groupsFrom(div){ const g=[[0]]; for(let i=1;i<9;i++) div[i-1]?g.push([i]):g[g.length-1].push(i); return g; }
-function groupLabel(g){ const lo=UB_RANGE[g[0]][0], hi=UB_RANGE[g[g.length-1]][1];
-  return hi==null?`${lo}+ units`:lo===hi?`${lo} unit${lo>1?"s":""}`:`${lo}–${hi} units`; }
-function ubGroups(){ return groupsFrom(st.map.ubDiv); }
-function ubDefault(){ return st.map.ubDiv.every(Boolean); }
-function ubFirst(){ const f=new Int16Array(9); ubGroups().forEach(g=>g.forEach(b=>f[b]=g[0])); return f; }
-function ubIndex(){ const f=new Int16Array(9); ubGroups().forEach((g,k)=>g.forEach(b=>f[b]=k)); return f; }
-function setUbDiv(div){ st.map.ubDiv=div; st.map.hidden.ub.clear();
-  try{ ubDefault()?localStorage.removeItem("lp-ub-div"):localStorage.setItem("lp-ub-div",JSON.stringify(div)); }catch(_){}
+function ubClean(a){ return [1,...[...new Set(a.map(x=>Math.round(+x)))].filter(x=>x>1&&x<=65535).sort((x,y)=>x-y)]; }
+function ubCls(S,u){ let lo=0, hi=S.length-1; while (lo<hi){ const m=(lo+hi+1)>>1; if (S[m]<=u) lo=m; else hi=m-1; } return lo; }
+function ubLbl(S,k){ const lo=S[k], hi=k<S.length-1?S[k+1]-1:null; return hi==null?`${fmt(lo)}+ units`:lo===hi?`${lo} unit${lo>1?"s":""}`:`${fmt(lo)}–${fmt(hi)} units`; }
+function ubStarts(){ return st.map.ubStarts; }
+function ubDefault(){ return ubStarts().join()===UB_STARTS.join(); }
+var UB_BAND=[[1,1],[2,2],[3,3],[4,4],[5,9],[10,19],[20,49],[50,99],[100,65535]];
+var ubSplitCache=new Map();
+function ubSplit(key){ const P=st.P, S=ubStarts(), ck=P.id+"|"+S.join()+"|"+key; let r=ubSplitCache.get(ck); if (r) return r;
+  r=UB_BAND.map(([lo,hi])=>{ const a=ubCls(S,lo), b=ubCls(S,hi); return a===b?a:null; });
+  const split=new Map(); r.forEach((k,b)=>{ if (k==null) split.set(b,new Map()); });
+  if (split.size) for (let i=0;i<P.n;i++){ const m=split.get(P.ub[i]); if (!m) continue; const k=ubCls(S,P.units[i]), id=key==="b"?Math.round(P.bbl[i]):i; (m.get(k)||m.set(k,[]).get(k)).push(id); }
+  const out={whole:r,split}; if (ubSplitCache.size>8) ubSplitCache.clear(); ubSplitCache.set(ck,out); return out; }
+function ubClsExpr(key,u,none,unk){ const {whole,split}=ubSplit(key), m=["match",u];
+  whole.forEach((k,b)=>{ if (k!=null){ m.push(b,k); return; } const g=[...split.get(b).entries()].sort((x,y)=>y[1].length-x[1].length);
+    if (g.length<2){ m.push(b,g.length?g[0][0]:ubCls(ubStarts(),UB_BAND[b][0])); return; }
+    const inner=["match",["get",key]]; g.slice(1).forEach(([k,ids])=>inner.push(ids,k)); inner.push(g[0][0]); m.push(b,inner); });
+  m.push(UB_NONE,none); m.push(unk); return m; }
+const ubLotCls=()=>ubClsExpr("i",["coalesce",["get","ub"],-1],UB_NONE,UB_UNK);
+function setYbBr(br){ st.map.ybBr=[...new Set(br)].sort((a,b)=>a-b); st.map.hidden.yb.clear();
+  try{ st.map.ybBr.join()===YB_BR0.join()?localStorage.removeItem("lp-yb-br"):localStorage.setItem("lp-yb-br",JSON.stringify(st.map.ybBr)); }catch(_){}
+  setColors(C=>{ delete C.custom.yb; }); }
+function setUbStarts(a){ st.map.ubStarts=ubClean(a); st.map.hidden.ub.clear(); if (st.bldg.hid) st.bldg.hid.ub.clear();
+  try{ localStorage.removeItem("lp-ub-div"); ubDefault()?localStorage.removeItem("lp-ub-starts"):localStorage.setItem("lp-ub-starts",JSON.stringify(st.map.ubStarts)); }catch(_){}
   setColors(C=>{ delete C.custom.ub; }); }
-const groupColors = n => n===1?[UB_RAMP[4]]:Array.from({length:n},(_,i)=>UB_RAMP[Math.round(i*8/(n-1))]);
-const ubLabels=S=>(S.ub0?["0 units"]:[]).concat(S.groups.map(groupLabel));
-const ubColors=S=>(S.ub0?[UB_ZERO]:[]).concat(groupColors(S.groups.length));
+const groupColors = n => n===1?[UB_RAMP[4]]:n>9?lerpCols(UB_RAMP,n):Array.from({length:n},(_,i)=>UB_RAMP[Math.round(i*8/(n-1))]);
+const ubLabels=S=>(S.ub0?["0 units"]:[]).concat(S.starts.map((x,k)=>ubLbl(S.starts,k)));
+const ubColors=S=>(S.ub0?[UB_ZERO]:[]).concat(groupColors(S.starts.length));
 const MIX_CLASSES=[["Residential only","#F5D77B"],["Mixed, mostly residential","#F0A651"],["Mixed, about half and half","#DD7140"],["Mixed, mostly commercial","#BF4140"],["Commercial only","#8E2B4A"],["Neither recorded",NODATA]];
 const mixClass=r=>r===255?5:r===100?0:r===0?4:r>=75?1:r>=25?2:3;
 
@@ -791,32 +814,28 @@ function rulesInput(e){
 }
 function parseGroups(text){
   const toks=text.split(/[,;|·]/).map(t=>t.trim()).filter(Boolean);
-  if (!toks.length) return {err:"Type groups such as 1, 2, 3-4, 5+"};
-  const ENDS=new Set([1,2,3,4,9,19,49,99]); let expect=1; const starts=[];
+  if (!toks.length) return {err:"Type groups such as 1, 2, 3-6, 7+"};
+  let expect=1; const starts=[];
   for (let t=0;t<toks.length;t++){ const tok=toks[t]; let m,a,b;
     if ((m=tok.match(/^(\d+)\s*\+$/))){a=+m[1];b=null;} else if((m=tok.match(/^(\d+)\s*[-–—]\s*(\d+)$/))){a=+m[1];b=+m[2];}
-    else if((m=tok.match(/^(\d+)$/))){a=b=+m[1];} else return {err:`"${tok}" isn't a group. Use a number (2), a range (3-4) or an open group (5+).`};
+    else if((m=tok.match(/^(\d+)$/))){a=b=+m[1];} else return {err:`"${tok}" isn't a group. Use a number (2), a range (3-6) or an open group (7+).`};
     if (a!==expect) return {err:`Groups need to run in order without gaps: the next group should start at ${expect}, not "${tok}".`};
-    if (!UB_STARTS.includes(a)) return {err:`A group can't start at ${a}. The data's size bands start at ${UB_STARTS.join(", ")}.`};
     starts.push(a); const last=t===toks.length-1;
-    if (b==null||b>=100){ if(!last) return {err:`"${tok}" covers every larger size, so it has to be the last group.`}; expect=Infinity; }
-    else { if(b<a) return {err:`"${tok}" runs backwards.`};
-      if(!ENDS.has(b)) return {err:`A group can't end at ${b}. Groups can end at 1, 2, 3, 4, 9, 19, 49 or 99 because the data comes in bands of 5–9, 10–19, 20–49 and 50–99.`};
-      expect=b+1; } }
+    if (b==null){ if(!last) return {err:`"${tok}" covers every larger size, so it has to be the last group.`}; expect=Infinity; }
+    else { if(b<a) return {err:`"${tok}" runs backwards.`}; expect=b+1; } }
   if (expect!==Infinity) return {err:`Finish with an open group such as ${expect}+ so every building is counted.`};
-  return {div:UB_STARTS.slice(1).map(s=>starts.includes(s))};
+  return {starts};
 }
-const divText = div => groupsFrom(div).map(g=>{ const lo=UB_RANGE[g[0]][0], hi=UB_RANGE[g[g.length-1]][1]; return hi==null?lo+"+":lo===hi?""+lo:lo+"-"+hi; }).join(", ");
+const divText = S => S.map((lo,k)=>{ const hi=k<S.length-1?S[k+1]-1:null; return hi==null?lo+"+":lo===hi?""+lo:lo+"-"+hi; }).join(", ");
 
 function median(arr){ if(!arr.length) return null; const a=Float64Array.from(arr).sort(), m=a.length>>1; return a.length%2?a[m]:(a[m-1]+a[m])/2; }
 
 function computeStats(P, idx, o, allLots){
-  const groups=groupsFrom(o.div), z0=o.ub0?1:0, G=groups.length+z0, b2g=new Int16Array(256).fill(-1);
-  groups.forEach((g,gi)=>g.forEach(b=>b2g[b]=gi+z0)); if (z0) b2g[UB_NONE]=0;
+  const starts=o.ubS, z0=o.ub0?1:0, G=starts.length+z0;
   const rt=ruleTest(P,o.rules||[]);
-  const S={lots:0,area:0,units:0,resLots:0,groups,ub0:!!z0,ub0n:0,ubUnk:0,ruleOut:0, luL:new Float64Array(12),luA:new Float64Array(12),luU:new Float64Array(12),
+  const S={lots:0,area:0,units:0,resLots:0,starts,ub0:!!z0,ub0n:0,ubUnk:0,ruleOut:0, luL:new Float64Array(12),luA:new Float64Array(12),luU:new Float64Array(12),
     ubL:new Float64Array(G),ubA:new Float64Array(G),ubU:new Float64Array(G), mxL:new Float64Array(MIX_CLASSES.length),mxA:new Float64Array(MIX_CLASSES.length),mxU:new Float64Array(MIX_CLASSES.length), mixed:0, mixedUnits:0, flL:new Float64Array(9),flA:new Float64Array(9),flU:new Float64Array(9), fcL:new Float64Array(8), zone:new Map(),
-    dec:new Float64Array(DECADES.length), ybc:new Float64Array(5), dictZone:P.dict.zone, filtered:0, ids:[],
+    dec:new Float64Array(DECADES.length), ybc:new Float64Array(YB_CLASSES.length), dictZone:P.dict.zone, filtered:0, ids:[],
     hasFar:!!P.far&&!allLots, ageLots:0, dqLots:0, dqUnits:0, parkOut:0, parkCut:0, zcL:new Float64Array(8), zcN:0};
   const hasFar=S.hasFar;
   const areas=[],built=[],years=[]; let sm=0,sd=0,nd=0,over=0,under=0,bfa=0,mfa=0,low=0,room=0; const maxs=[],diffs=[];
@@ -830,7 +849,7 @@ function computeStats(P, idx, o, allLots){
     S.ids.push(i);
     S.lots++; S.area+=a; S.units+=u; areas.push(a);
     S.luL[lu]++; S.luA[lu]+=a; S.luU[lu]+=u;
-    const ubi=P.ub[i], g=b2g[ubi]; if(g>=0){ S.ubL[g]++; S.ubA[g]+=a; S.ubU[g]+=u; } if(u>0) S.resLots++;
+    const ubi=P.ub[i], g=ubi<9?z0+ubCls(starts,P.units[i]):z0&&ubi===UB_NONE?0:-1; if(g>=0){ S.ubL[g]++; S.ubA[g]+=a; S.ubU[g]+=u; } if(u>0) S.resLots++;
     if (ubi===UB_NONE) S.ub0n++; else if (ubi===UB_UNK) S.ubUnk++;
     if (P.mix){ const k=mixClass(P.mix[i]); S.mxL[k]++; S.mxA[k]+=a; S.mxU[k]+=u; if (k>0&&k<4){ S.mixed++; S.mixedUnits+=u; } }
     if (P.floors){ const k=flClass(P.floors[i]); S.flL[k]++; S.flA[k]+=a; S.flU[k]+=u; }
@@ -851,7 +870,7 @@ function computeStats(P, idx, o, allLots){
   S.builtFA=bfa; S.maxFA=mfa; S.roomFA=room; S.medMax=median(maxs); S.medDiff=median(diffs);
   S.pctLow=nd?low/nd*100:null;
   S.pctUnder=S.filtered?under/S.filtered*100:null; S.pctOver=S.filtered?over/S.filtered*100:null;
-  for (const y of years) S.ybc[y<1900?0:y<1930?1:y<1961?2:y<1990?3:4]++;
+  for (const y of years) S.ybc[ybClass(y)]++;
   S.years=years.length; S.medYear=median(years); S.meanYear=years.length?years.reduce((x,y)=>x+y,0)/years.length:null;
   S.pre61=years.length?years.filter(y=>y<1961).length/years.length*100:null;
   return S;
@@ -981,10 +1000,10 @@ function sectionSpecs(S){
   const tL=S.ubL.reduce((a,b)=>a+b,0),tA=S.ubA.reduce((a,b)=>a+b,0),tU=S.ubU.reduce((a,b)=>a+b,0);
   const ubSeg=(arr,tot,metric,vf)=>gl.map((k,i)=>seg(k,gc[i],arr[i],tot,metric,vf(arr[i])));
   const lw=S.ub0?"lots":"lots with housing";
-  specs.ub={title:"Housing by units per building",about:"units-per-building",barCap:"Share of housing units",
+  specs.ub={title:"Housing by units per lot",about:"units-per-building",barCap:"Share of housing units",
     charts:[{cap:S.ub0?"Lots":"Lots with housing",segs:ubSeg(S.ubL,tL,"of "+lw,v=>fmt(v)+" lots")},{cap:"Land area",segs:ubSeg(S.ubA,tA,"of the land of "+lw,acres)},
             {cap:"Housing units",segs:ubSeg(S.ubU,tU,"of housing units",v=>fmt(v)+" units")}],
-    bar:2, headers:["Units per building","% lots","% area","% units"], rows:gl.map((k,i)=>[gc[i],k,pct(S.ubL[i],tL),pct(S.ubA[i],tA),pct(S.ubU[i],tU)]).filter(r=>r[2]||r[4]),
+    bar:2, headers:["Units per lot","% lots","% area","% units"], rows:gl.map((k,i)=>[gc[i],k,pct(S.ubL[i],tL),pct(S.ubA[i],tA),pct(S.ubU[i],tU)]).filter(r=>r[2]||r[4]),
     html:S.ub0n||S.ub0||S.ubUnk?`<p class="hidnote">${S.ub0?`Includes ${fmt(S.ub0n)} lot${S.ub0n===1?"":"s"} with 0 units. <button class="link" data-ub0="0">Leave them out</button>`:`${fmt(S.ub0n)} lot${S.ub0n===1?"":"s"} with 0 units not shown. <button class="link" data-ub0="1">Include them</button>`}${S.ubUnk?`<br>${fmt(S.ubUnk)} lot${S.ubUnk===1?" has":"s have"} no unit count in PLUTO.`:""}</p>`:""};
   if (P.mix){ const mn=MIX_CLASSES.map(c=>c[0]), mc=MIX_CLASSES.map(c=>c[1]);
     const mxSeg=(arr,tot,metric,vf)=>mn.map((k,i)=>seg(k,mc[i],arr[i],tot,metric,vf(arr[i])));
@@ -1261,7 +1280,7 @@ function cmpSpecs(cols){
   const age=S=>YB_CLASSES.map((c,i)=>({name:c[0],color:c[3],v:[S.ybc[i],0,0]}));
   const zone=S=>{ const m=zoneRows(S), rest=[0,0,0]; m.forEach((v,n)=>{ if (!zTop.includes(n)) v.forEach((x,j)=>rest[j]+=x); });
     return [...zTop.map(n=>({name:n,color:zoneColor(n),v:m.get(n)||[0,0,0]})),{name:"Other districts",color:NODATA,v:rest}]; };
-  cat("lu","Land use",["lots","area","units"],lu); cat("ub","Housing by units per building",["lots","area","units"],ub);
+  cat("lu","Land use",["lots","area","units"],lu); cat("ub","Housing by units per lot",["lots","area","units"],ub);
   if (P.floors) cat("fl","Floors",["lots","area","units"],fl);
   cat("age","Building age",["lots"],age); cat("zone","Zoning districts",["lots","area","units"],zone);
   if (anyFar) cat("fc","Zoning capacity (FAR)",["lots"],S=>P.dict.fc.map((k,i)=>({name:k,color:FC_COLORS[i],v:[S.hasFar?S.fcL[i]:0,0,0]})));
@@ -1380,12 +1399,12 @@ function colorExpr(v, get){
   if (v==="fl"){ const f=["match",flClassExpr(get(v))]; FL_COLORS.forEach((c,i)=>f.push(i,c)); f.push(NODATA); return f; }
   const m=["match",get(v)];
   if (v==="lu"){ LU_COLORS.forEach((c,i)=>m.push(i,c)); m.push(NODATA); return m; }
-  if (v==="ub"){ const k=ubIndex(); for (let i=0;i<9;i++) m.push(i,UB_MAP[k[i]]); m.push(UB_NONE,UB_ZERO); m.push(NODATA); return m; }
+  if (v==="ub"){ const c=["match",get===tileGet?ubLotCls():get(v)]; UB_MAP.forEach((x,k)=>c.push(k,x)); c.push(UB_NONE,UB_ZERO); c.push(NODATA); return c; }
   if (v==="fc"){ FC_COLORS.forEach((c,i)=>m.push(i,c)); m.push(NODATA); return m; }
   if (v==="zc"){ ZC_COLORS.forEach((c,i)=>m.push(i,c)); m.push(NODATA); return m; }
   if (v==="dq"){ DQ_COLORS.forEach((c,i)=>m.push(i,c)); m.push(DQ_COLORS[0]); return m; }
   if (v==="zn"){ st.P.dict.zone.forEach((z,i)=>m.push(i,zoneColor(z))); m.push(NODATA); return m; }
-  if (v==="yb") return ["case",["<=",get("yb"),0],NODATA,["step",get("yb"),YB_CLASSES[0][3],1900,YB_CLASSES[1][3],1930,YB_CLASSES[2][3],1961,YB_CLASSES[3][3],1990,YB_CLASSES[4][3]]];
+  if (v==="yb") return ["case",["<=",get("yb"),0],NODATA,["step",get("yb"),YB_CLASSES[0][3],...YB_CLASSES.slice(1).flatMap(c=>[c[1],c[3]])]];
   const s=rampStops(v), hi=rangeFor(v)[1], x=get(v);
   return ["case",["<",x,v==="bf"?0:-999],NODATA,["interpolate",["linear"],["min",x,hi],...s]];
 }
@@ -1393,10 +1412,11 @@ const tileGet=v=>CAT_VIEWS.has(v)||v==="yb"?["coalesce",["get",v],-1]:["/",["coa
 const stateGet=v=>["coalesce",["feature-state","v"],-99999];
 
 const CLEAR="rgba(0,0,0,0)";
+const hidView=v=>CAT_VIEWS.has(v)||v==="yb";
 function fillColor(){
-  const v=st.colorBy, dq=v==="dq", col=dq?dqLotExpr():colorExpr(v,tileGet), hid=CAT_VIEWS.has(v)&&farReady(v)&&!dq?[...st.map.hidden[v]]:[], ex=dq?[]:[...st.opts.luExcl], c=["case"];
+  const v=st.colorBy, dq=v==="dq", col=dq?dqLotExpr():colorExpr(v,tileGet), hid=hidView(v)&&farReady(v)&&!dq?[...st.map.hidden[v]]:[], ex=dq?[]:[...st.opts.luExcl], c=["case"];
   const rx=st.rules.map(r=>ruleExpr(st.P,r)).filter(Boolean); if (rx.length) c.push(rx.length===1?rx[0]:["any",...rx],CLEAR);
-  if (hid.length) c.push(["in",v==="fl"?flClassExpr(["coalesce",["get",v],-1]):["coalesce",["get",v],-1],["literal",hid]],CLEAR);
+  if (hid.length) c.push(["in",v==="fl"?flClassExpr(["coalesce",["get",v],-1]):v==="ub"?ubLotCls():v==="yb"?ybClassExpr(["coalesce",["get",v],-1]):["coalesce",["get",v],-1],["literal",hid]],CLEAR);
   if (ex.length) c.push(["in",["get","lu"],["literal",ex]],["let","c",["to-rgba",col],["rgba",["at",0,["var","c"]],["at",1,["var","c"]],["at",2,["var","c"]],0.19]]);
   return c.length===1?col:[...c,col];
 }
@@ -1460,14 +1480,14 @@ function blockValues(P, v){
   const cat=CAT_VIEWS.has(v), arr=v==="lu"?P.lu:v==="ub"?P.ub:v==="zn"?P.zone:v==="fc"?P.fc:v==="zc"?P.zc:v==="dq"?dqAll(P):null;
   const num=v==="bf"?P.bfar:v==="mf"?P.mfar:v==="fd"?P.fdiff:/^[bg]_/.test(v)&&P.far?(()=>{ const k="far_"+v.slice(2), b=P.far.data[k], base=P.mfar;
     if (!b) return null; if (v[0]==="b") return b; const g=new Float32Array(P.n); for (let i=0;i<P.n;i++) g[i]=b[i]-base[i]; return g; })():null;
-  const acc=new Map(), ag=st.map.blockAgg, rm=v==="ub"?ubFirst():null;
+  const acc=new Map(), ag=st.map.blockAgg, US=v==="ub"?ubStarts():null;
   for (let j=0;j<B;j++){
     if (v==="yb"){ const ys=[]; for (let t=P.blkStart[j];t<P.blkStart[j+1];t++){ const i=P.blkLots[t]; if (ex.has(P.lu[i],i)) continue; const y=P.year[i]; if (y>0) ys.push(y); }
       if (ys.length){ ys.sort((a,b)=>a-b); out[j]=ag.yb==="min"?ys[0]:ag.yb==="max"?ys[ys.length-1]:ys[ys.length>>1]; } continue; }
     if (cat){ acc.clear(); let best=-1, bv=0;
       for (let t=P.blkStart[j];t<P.blkStart[j+1];t++){ const i=P.blkLots[t]; if (ex.has(P.lu[i],i)) continue;
         const wt=ag.cat==="lots"?1:ag.cat==="units"?P.units[i]:(P.area[i]||1); if (!(wt>0)) continue;
-        const k=rm&&arr[i]<9?rm[arr[i]]:arr[i], a=(acc.get(k)||0)+wt; acc.set(k,a); if (a>bv){ bv=a; best=k; } }
+        const k=US&&arr[i]<9?ubCls(US,P.units[i]):arr[i], a=(acc.get(k)||0)+wt; acc.set(k,a); if (a>bv){ bv=a; best=k; } }
       if (best>=0) out[j]=best; continue; }
     if (num){ let s=0, w=0, lo=Infinity, hi=-Infinity; const xs=ag.num==="median"?[]:null;
       for (let t=P.blkStart[j];t<P.blkStart[j+1];t++){ const i=P.blkLots[t]; if (ex.has(P.lu[i],i)) continue; const x=num[i]; if (Number.isNaN(x)) continue; const a=P.area[i]||1;
@@ -1479,11 +1499,11 @@ let blockKey="", blockStateN=0;
 
 function styleBlocks(force){
   if (!map||!map.getSource("blocks")) return;
-  const P=st.P, v=st.colorBy, hid=CAT_VIEWS.has(v)?st.map.hidden[v]:new Set();
-  const key=[P.id,v,[...st.opts.luExcl].join(),st.rules.map(ruleKey).join(),[...hid].join(),st.map.range[v],st.map.blockAgg[aggKind(v)],v==="dq"?JSON.stringify(st.opts.dq)+(P.qa?1:0):""].join("|");
+  const P=st.P, v=st.colorBy, hid=hidView(v)?st.map.hidden[v]:new Set();
+  const key=[P.id,v,[...st.opts.luExcl].join(),st.rules.map(ruleKey).join(),[...hid].join(),st.map.range[v],st.map.blockAgg[aggKind(v)],v==="yb"?ybBr().join():v==="ub"?ubStarts().join():"",v==="dq"?JSON.stringify(st.opts.dq)+(P.qa?1:0):""].join("|");
   if (!force&&key===blockKey) return;
   blockKey=key; const vals=blockValues(P,v), sl={source:"blocks",sourceLayer:"blocks"};
-  for (let j=0;j<vals.length;j++){ const x=vals[j]; map.setFeatureState({...sl,id:j},{v:Number.isNaN(x)?null:x,h:CAT_VIEWS.has(v)&&hid.has(v==="fl"?flClass(x):x)}); }
+  for (let j=0;j<vals.length;j++){ const x=vals[j]; map.setFeatureState({...sl,id:j},{v:Number.isNaN(x)?null:x,h:hidView(v)&&!Number.isNaN(x)&&hid.has(v==="fl"?flClass(x):v==="yb"?ybClass(x):x)}); }
   for (let j=vals.length;j<blockStateN;j++) map.setFeatureState({...sl,id:j},{v:null,h:false});
   blockStateN=Math.max(blockStateN,vals.length);
   const col=colorExpr(v,stateGet);
@@ -1492,18 +1512,19 @@ function styleBlocks(force){
 }
 function renderLegend(){
   if (st.bldg&&st.bldg.on&&(st.bldg.color==="ub"||st.bldg.color==="lu")) applyBldg();
-  const v=st.colorBy, H=CAT_VIEWS.has(v)?st.map.hidden[v]:null, ready=farReady(v);
+  const v=st.colorBy, H=hidView(v)?st.map.hidden[v]:null, ready=farReady(v);
   const editable=["ub","yb","fc","zn","fl"].includes(v)&&ready&&st.map.fill;
   const sw=(code,c,t,ck=code)=>`<div${code!=null&&ready?` data-c="${code}" class="${H&&H.has(code)?"hid":""}" title="Click to hide or show. ${MOD}-click to show only this one"`:""}>${editable&&ck!=null&&code!==UB_UNK&&code!==UB_NONE?`<label class="pick" style="background:${c}" title="Change this color"><input type="color" data-col="${esc(String(ck))}" value="${c.toLowerCase()}" aria-label="Color for ${esc(t)}"></label>`:`<i style="background:${c}"></i>`}${esc(t)}</div>`;
   let h="";
   if (v==="lu") h=st.P.dict.lu.map((t,i)=>sw(i,LU_COLORS[i],t)).join("");
-  if (v==="ub"){ const G=ubGroups(), dflt=ubDefault();
-    h=st.ubEdit&&ready&&st.map.fill?ubEditor(G):`<div class="ubhead"><span>${dflt?"":`${G.length} custom buckets`}</span><button class="pen" data-ubedit title="Edit, add or delete buckets" aria-label="Edit buckets">✎</button></div>`+G.map((g,k)=>sw(g[0],UB_MAP[k],dflt?st.P.dict.ub[g[0]].replace("-","–"):groupLabel(g),k)).join("")+sw(UB_NONE,UB_ZERO,"0 units")+sw(UB_UNK,NODATA,"Unknown"); }
+  const bk=(v==="ub"||v==="yb")&&ready&&st.map.fill, editing=bk&&st.bkEdit===v;
+  if (v==="ub"){ const S=ubStarts();
+    h=(editing?ubEditor():"")+S.map((x,k)=>sw(k,UB_MAP[k],ubLbl(S,k),k)).join("")+sw(UB_NONE,UB_ZERO,"0 units")+sw(UB_UNK,NODATA,"Unknown"); }
   if (v==="fc") h=(ready?st.P.dict.fc:st.P.dict.fc.slice(0,7)).map((t,i)=>sw(i,FC_COLORS[i],t)).join("");
   if (v==="zc"){ const c=new Uint32Array(8); if (ready) for (const x of st.P.zc) if (x<8) c[x]++;
     h=(st.P.dict.zc||[]).map((t,i)=>sw(i,ZC_COLORS[i],`${t} (${fmt(c[i])})`)).join("")||`<div class="shint">${NOT_YET}</div>`; }
   if (v==="zn"){ const used=new Set(st.P.zone); h=st.P.dict.zone.map((z,i)=>used.has(i)?sw(i,zoneColor(z),z||"None",z||null):"").join(""); }
-  if (v==="yb") h=YB_CLASSES.map((c,k)=>sw(null,c[3],c[0],k)).join("")+sw(null,NODATA,"Unknown");
+  if (v==="yb") h=(editing?ybEditor():"")+YB_CLASSES.map((c,k)=>sw(k,c[3],c[0],k)).join("")+sw(99,NODATA,"Unknown",null);
   if (v==="fl") h=FL_CLASSES.map((c,k)=>sw(k,FL_COLORS[k],c[0])).join("")+sw(8,NODATA,"Unknown",null)+(st.P.floors?"":`<div class="shint">This release has no floor counts.</div>`);
   if (v==="dq"){ const c=dqAll(st.P), n=new Uint32Array(3); for (const x of c) n[x]++;
     h=st.P.qa?[1,2,0].map(k=>sw(k,DQ_COLORS[k],`${DQ_NAMES[k]} (${fmt(n[k])})`)).join(""):`<div class="shint">This release has no data checks.</div>`; }
@@ -1513,24 +1534,27 @@ function renderLegend(){
     h=`<div class="ramp" style="background:linear-gradient(90deg,${cols.join(",")})"></div><div class="rl"><span>${fmt(lo,1)}${v==="fd"?" (over)":""}</span><span>${fmt((lo+hi)/2,1)}</span><span>${fmt(hi,1)}+</span></div>`+sw(null,NODATA,"No value");
     $("#rMin").value=lo; $("#rMax").value=hi; }
   const ch=schemeChoices(v);
-  if (ch.length&&ready&&st.map.fill) h=`<label class="rrow palrow">Colors <select id="palSel">${ch.map(([k,n])=>`<option value="${k}"${schemeOf(v)===k?" selected":""}>${esc(n)}</option>`).join("")}</select></label>`+h;
+  if (ch.length&&ready&&st.map.fill) h=`<div class="rrow palrow"><label>Colors <select id="palSel">${ch.map(([k,n])=>`<option value="${k}"${schemeOf(v)===k?" selected":""}>${esc(n)}</option>`).join("")}</select></label>${bk?`<button class="pen${editing?" on":""}" data-bkedit title="${editing?"Close the bucket editor":"Edit the buckets"}" aria-label="Edit buckets" aria-pressed="${editing}">✎</button>`:""}</div>`+h;
   if (st.map.fill&&st.map.colorsOff) h=`<div class="legnote">Lot colors are off. Lot and block outlines and selections still show.</div>`;
-  else if (!st.map.fill) h=ZD_KEY.map(([t,c])=>`<div><i style="background:${c}"></i>${t}</div>`).join("");
+  else if (!st.map.fill) h=ZD_KEY.map(([t,c],k)=>`<div data-zk="${k}" class="${st.map.zdHid.has(k)?"hid":""}" title="Click to hide or show. ${MOD}-click to show only this one"><i style="background:${c}"></i>${t}</div>`).join("");
   else if (!ready) h=`<div class="legnote">${NOT_YET}. Lots show in grey.</div><div class="greyed">${h}</div>`;
-  else if (colorsChanged(v)&&!st.map.colorsOff&&!(v==="ub"&&st.ubEdit)) h+=`<div class="shint"><button class="linkbtn" data-resetcol="${v}">Reset colors</button></div>`;
+  else if (colorsChanged(v)&&!st.map.colorsOff&&!editing) h+=`<div class="shint"><button class="linkbtn" data-resetcol="${v}">Reset colors</button></div>`;
   $("#swatches").innerHTML=h; $("#rangeBox").hidden=!cont||!ready||!st.map.fill||!!st.map.colorsOff; $("#colorBy").disabled=!!st.map.colorsOff;
   const ak=aggKind(v), as=$("#blockAgg"); as.innerHTML=AGG[ak].map(([k,t])=>`<option value="${k}"${st.map.blockAgg[ak]===k?" selected":""}>${t}</option>`).join("");
   $(".aggrow").hidden=!ready||!st.map.fill||!!st.map.colorsOff; showZoom();
 }
-function ubEditor(G){
-  const S=UB_STARTS, lo=g=>UB_RANGE[g[0]][0], hi=g=>UB_RANGE[g[g.length-1]][1], free=S.slice(1).filter((s,i)=>!st.map.ubDiv[i]);
-  const rows=G.map((g,k)=>{ const prev=k?G[k-1][0]:-1, next=k<G.length-1?G[k+1][0]:9, opts=[];
-    for (let b=prev+1;b<next;b++) if (b>0) opts.push(b);
-    const from=k?`<select data-ubfrom="${k}" aria-label="Bucket ${k+1} starts at">${opts.map(b=>`<option value="${b}"${b===g[0]?" selected":""}>${S[b]}</option>`).join("")}</select>`:"<b>1</b>";
-    return `<div class="ubrow"><span>${from} ${hi(g)==null?"or more":hi(g)===lo(g)?"":`to ${hi(g)}`} unit${hi(g)===1?"":"s"}</span><button class="ubdel" data-ubdel="${k}" title="Delete this bucket (merges it into its neighbor)" aria-label="Delete bucket"${G.length<2?" disabled":""}>✕</button></div>`; }).join("");
-  return `<div class="ubed"><div class="ubhead"><span>Edit buckets</span></div>${rows}`+
-    (free.length?`<div class="ubrow ubadd"><span>Split at <select id="ubSplit">${free.map(s=>`<option value="${S.indexOf(s)}"${S.indexOf(s)===st.ubSplit?" selected":""}>${s}</option>`).join("")}</select> units</span><button class="mini" data-ubadd>Add</button></div>`:"")+
-    `<div class="ubbtns"><button class="mini" data-ubreset${ubDefault()?" disabled":""}>Reset</button><button class="mini on" data-ubdone>Done</button></div><div class="shint">Buckets follow PLUTO's size bands (1, 2, 3, 4, 5–9, 10–19, 20–49, 50–99, 100+), so they can start only at those numbers.</div></div>`;
+function bkChips(items, attr){ return `<div class="bkchips">${items.map(([v,t,del])=>`<span class="bkc${del?"":" fixed"}">${esc(t)}${del?`<button ${attr}="${v}" title="Remove this start; the bucket joins the one before it" aria-label="Remove ${esc(t)}">✕</button>`:""}</span>`).join("")}</div>`; }
+function ubEditor(){
+  const S=ubStarts();
+  return `<div class="bked"><div class="bkt">Buckets start at</div>${bkChips(S.map(x=>[x,fmt(x),x>1]),"data-ubdel")}`+
+    `<div class="bkadd">New bucket at <input id="ubAdd" type="number" min="2" max="9999" step="1" placeholder="7" aria-label="Units where a new bucket starts"> units <button class="mini" data-ubadd>Add</button></div>`+
+    `<div class="bkfoot"><button class="linkbtn" data-ubreset${ubDefault()?" disabled":""}>Reset</button><button class="mini on" data-bkdone>Done</button></div></div>`;
+}
+function ybEditor(){
+  const B=ybBr();
+  return `<div class="bked"><div class="bkt">New buckets start in</div>${B.length?bkChips(B.map(y=>[y,String(y),true]),"data-ybdel"):`<div class="shint">No breaks: every year is one bucket.</div>`}`+
+    `<div class="bkadd">New bucket at <input id="ybAdd" type="number" min="1800" max="2030" step="1" placeholder="1945" aria-label="Year a new bucket starts"> <button class="mini" data-ybadd>Add</button></div>`+
+    `<div class="bkfoot"><button class="linkbtn" data-ybreset${B.join()===YB_BR0.join()?" disabled":""}>Reset</button><button class="mini on" data-bkdone>Done</button></div></div>`;
 }
 
 function showZoom(){ const e=$("#zNow"); if (!e||!map) return; const z=map.getZoom(); e.textContent=`Now ${z.toFixed(1)}: ${z>=lotZ()?"lots":"blocks"}`; }
@@ -1551,16 +1575,17 @@ function restyleLots(force){ if(!map||!map.getLayer("lots")) return; const c=fil
 function loadColors(){ try{ const c=JSON.parse(localStorage.getItem("lp-colors2")||"null"); if (c&&typeof c==="object") return {scheme:c.scheme||{},custom:c.custom||{}}; }catch(_){}
   return {scheme:{},custom:{}}; }
 function applyColors(){
+  ybRebuild();
   const pick=(v,base,n)=>{ const s=schemeOf(v); return s==="standard"||!SCHEMES[s]?[...base]:sample(SCHEMES[s].c,n,s==="distinct"); };
   (LU_SCHEMES[schemeOf("lu")]||LU_SCHEMES.standard).forEach((c,i)=>LU_COLORS[i]=c);
   pick("ub",UB_BASE,9).forEach((c,i)=>UB_RAMP[i]=c);
-  pick("yb",YB_BASE,5).forEach((c,i)=>YB_CLASSES[i][3]=c);
+  { const s=schemeOf("yb"), n=YB_CLASSES.length; (s==="standard"||!SCHEMES[s]?lerpCols(YB_BASE,n):sample(SCHEMES[s].c,n,s==="distinct")).forEach((c,i)=>YB_CLASSES[i][3]=c); }
   pick("fl",FL_BASE,8).forEach((c,i)=>FL_COLORS[i]=c);
   const f=pick("fc",FC_BASE.slice(0,5),5); FC_BASE.forEach((c,i)=>FC_COLORS[i]=i<5?f[i]:c);
   const T={ub:ubDefault()?UB_RAMP:[],fc:FC_COLORS,fl:FL_COLORS};
   for (const [v,m] of Object.entries(st.colors.custom)) for (const [i,c] of Object.entries(m||{})) if (/^#[0-9a-f]{6}$/i.test(c)){
     if (T[v]) T[v][+i]=c; else if (v==="yb"&&YB_CLASSES[+i]) YB_CLASSES[+i][3]=c; }
-  const n=ubGroups().length, um=n===9?[...UB_RAMP]:n===1?[UB_RAMP[4]]:sample(UB_RAMP,n); UB_MAP.length=0; UB_MAP.push(...um);
+  const n=ubStarts().length, um=n===9?[...UB_RAMP]:n===1?[UB_RAMP[4]]:n>9?lerpCols(UB_RAMP,n):sample(UB_RAMP,n); UB_MAP.length=0; UB_MAP.push(...um);
   for (const [i,c] of Object.entries(st.colors.custom.ub||{})) if (/^#[0-9a-f]{6}$/i.test(c)&&+i<n) UB_MAP[+i]=c;
 }
 function setColors(fn){ fn(st.colors); try{ localStorage.setItem("lp-colors2",JSON.stringify(st.colors)); }catch(_){}
@@ -1569,6 +1594,8 @@ const colorsChanged=v=>!!(st.colors.custom[v]&&Object.keys(st.colors.custom[v]).
 
 const zdFillOp=()=>st.map.fill?0:0.5;
 const ZD_KEY=[["Residence (R)","#EBD58C"],["Commercial (C)","#E9A194"],["Manufacturing (M)","#C5B0DD"],["Parks","#A9D39E"],["Other","#D9DDE1"]];
+function zdColor(){ if (!map||!map.getLayer("zd-hit")) return; const H=st.map.zdHid, c=k=>H.has(k)?"rgba(0,0,0,0)":ZD_KEY[k][1];
+  map.setPaintProperty("zd-hit","fill-color",["match",["slice",["coalesce",["get","z"],""],0,1],"R",c(0),"C",c(1),"M",c(2),["case",["in","PARK",["coalesce",["get","z"],""]],c(3),c(4)]]); }
 function setLayerMode(m){ const z=m==="zoning", cb=$('[data-zon="zd"]'); st.map.fill=!z;
   if (z&&!st.map.zon.zd){ st.map.zon.zd=true; st.map.zdAuto=true; } else if (!z&&st.map.zdAuto){ st.map.zon.zd=false; st.map.zdAuto=false; }
   if (cb) cb.checked=st.map.zon.zd; $$("#layerMode button").forEach(b=>b.classList.toggle("on",b.dataset.lm===m)); $("#legend").classList.toggle("zmode",z);
@@ -1586,7 +1613,7 @@ function bColorExpr(){ const c=st.bldg.color;
   if (c==="gray") return "#C9CDD2";
   if (c==="y") return ["case",["<=",["get","y"],0],B_NONE,bSteps(["get","y"],BY_STOPS,BY_COLORS)];
   if (c==="lu"){ const m=["match",bGet("lu")]; LU_COLORS.forEach((x,i)=>m.push(i,x)); m.push(B_NONE); return m; }
-  if (c==="ub"){ const k=ubIndex(), m=["match",bGet("ub")]; for (let i=0;i<9;i++) m.push(i,UB_MAP[k[i]]); m.push(UB_NONE,UB_ZERO); m.push(B_NONE); return m; }
+  if (c==="ub"){ const m=["match",ubClsExpr("b",bGet("ub"),98,99)]; UB_MAP.forEach((x,k)=>m.push(k,x)); m.push(98,UB_ZERO); m.push(B_NONE); return m; }
   return ["case",[">",["get","h"],MAX_H],B_NONE,bSteps(["get","h"],BH_STOPS,BH_COLORS)]; }
 let navRot=null;
 function addBldgLayers(){
@@ -1599,13 +1626,35 @@ function addBldgLayers(){
   add({id:"bldg-3d",type:"fill-extrusion",...bsrc,layout:{visibility:"none"},paint:{"fill-extrusion-color":bColorExpr(),"fill-extrusion-height":["*",HGT,0.3048],"fill-extrusion-opacity":0.92}});
   add({id:"bldg-hl",type:"line",...bsrc,filter:["==",["get","b"],st.peek!=null?st.peek:-1],layout:{visibility:"none"},paint:{"line-color":"#14263B","line-width":["interpolate",["linear"],["zoom"],15,1.6,18,3]}});
 }
+const B_HL={gt:["Taller than","ft",1],lt:["Shorter than","ft",1],hb:["Height between","ft",2],yb:["Built before","",1],ya:["Built in or after","",1],yr:["Built between","",2]};
+function bHlRange(){ const b=st.bldg, k=B_HL[b.hl]; if (!k||!(b.a>0)||(k[2]===2&&!(b.b>0))) return null; return k[2]===2?[Math.min(b.a,b.b),Math.max(b.a,b.b)]:[b.a]; }
+function bHlExpr(){ const r=bHlRange(); if (!r) return null; const Y=["get","y"], hl=st.bldg.hl;
+  if (hl==="gt") return [">",HGT,r[0]]; if (hl==="lt") return ["all",[">",HGT,0],["<",HGT,r[0]]]; if (hl==="hb") return ["all",[">=",HGT,r[0]],["<=",HGT,r[1]]];
+  if (hl==="yb") return ["all",[">",Y,0],["<",Y,r[0]]]; if (hl==="ya") return [">=",Y,r[0]]; return ["all",[">=",Y,r[0]],["<=",Y,r[1]]]; }
+function bHlTest(p){ const r=bHlRange(); if (!r) return false; const h=p.h>MAX_H?0:p.h||0, y=p.y||0, hl=st.bldg.hl;
+  return hl==="gt"?h>r[0]:hl==="lt"?h>0&&h<r[0]:hl==="hb"?h>=r[0]&&h<=r[1]:hl==="yb"?y>0&&y<r[0]:hl==="ya"?y>=r[0]:y>=r[0]&&y<=r[1]; }
+function bHlText(){ const r=bHlRange(); if (!r) return ""; const [t,u]=B_HL[st.bldg.hl], n=v=>u?`${fmt(v)} ${u}`:String(v); return r.length===2?`${t} ${n(r[0])} and ${n(r[1])}`:`${t} ${n(r[0])}`; }
+function bClassExpr(){ const c=st.bldg.color, h=["get","h"], y=["get","y"];
+  if (c==="h") return ["case",[">",h,MAX_H],99,["step",h,0,...BH_STOPS.slice(1).flatMap((s,k)=>[s,k+1])]];
+  if (c==="y") return ["case",["<=",y,0],99,["step",y,0,...BY_STOPS.slice(1).flatMap((s,k)=>[s,k+1])]];
+  if (c==="lu") return ["case",["<",bGet("lu"),0],99,bGet("lu")];
+  if (c==="ub") return ubClsExpr("b",bGet("ub"),98,99);
+  return 0; }
+function syncBldgPanel(){ const b=st.bldg, k=B_HL[b.hl];
+  $("#bOn").checked=b.on; $("#b3d").checked=b.d3; $("#bColor").value=b.color; $("#bHl").value=b.hl; $("#bOth").value=b.oth; $("#bMore").hidden=!b.on;
+  $("#bVals").hidden=!k; $("#bOthRow").hidden=!k; if (k){ $("#bAnd").hidden=$("#bB").hidden=k[2]!==2; $("#bUnit").textContent=k[1];
+    const yr=!k[1]; for (const el of [$("#bA"),$("#bB")]){ el.placeholder=yr?"1930":"150"; el.step=yr?1:5; el.min=yr?1800:0; } } }
 function applyBldg(){
-  const b=st.bldg; renderBldgLegend(); if (!map||!map.getLayer("lots")) return;
+  const b=st.bldg; syncBldgPanel(); renderBldgLegend(); if (!map||!map.getLayer("lots")) return;
   if (!map.getLayer("bldg-fill")){ if (!b.on) return; addBldgLayers(); }
-  const c=bColorExpr(), over=b.over>0, col=over?["case",[">",HGT,b.over],OVER_COLOR,c]:c;
-  vis("bldg-fill",b.on&&!b.d3); vis("bldg-line",b.on&&!b.d3); vis("bldg-3d",b.on&&b.d3); vis("bldg-over",b.on&&over&&!b.d3); vis("bldg-hl",b.on);
-  map.setPaintProperty("bldg-fill","fill-color",col); map.setPaintProperty("bldg-3d","fill-extrusion-color",col);
-  map.setFilter("bldg-over",[">",HGT,over?b.over:1e9]);
+  const c=bColorExpr(), M=bHlExpr(), dim=M&&b.oth==="dim", hide=M&&b.oth==="hide", BH=[...(b.hid[b.color]||[])], HX=BH.length?["!",["in",bClassExpr(),["literal",BH]]]:null;
+  const F=hide&&HX?["all",M,HX]:hide?M:HX;
+  vis("bldg-fill",b.on&&!b.d3); vis("bldg-line",b.on&&!b.d3); vis("bldg-3d",b.on&&b.d3); vis("bldg-over",b.on&&!!M&&!b.d3); vis("bldg-hl",b.on);
+  map.setPaintProperty("bldg-fill","fill-color",dim?["case",M,c,"#E4E7EA"]:c); map.setPaintProperty("bldg-fill","fill-opacity",0.9);
+  map.setPaintProperty("bldg-line","line-opacity",dim?["case",M,0.75,0.3]:0.75);
+  map.setPaintProperty("bldg-3d","fill-extrusion-color",dim?["case",M,c,"#E4E7EA"]:c);
+  ["bldg-fill","bldg-line","bldg-3d"].forEach(id=>map.setFilter(id,F));
+  map.setFilter("bldg-over",M?(HX?["all",M,HX]:M):["==",["get","h"],-9]);
   const d3=b.on&&b.d3; $("#bHint").textContent=d3?"Right-drag, or Ctrl-drag, to turn and tilt. On a touchscreen, twist or slide two fingers. Drag the compass to do both.":"From zoom 15. Roof heights from NYC Open Data Building Footprints; land use and units from MapPLUTO 26v2.";
   if (d3){ map.setMaxPitch(85); map.dragRotate.enable(); map.touchPitch.enable(); map.touchZoomRotate.enableRotation(); map.keyboard.enable();
     if (!navRot){ navRot=new maplibregl.NavigationControl({showZoom:false,visualizePitch:true}); map.addControl(navRot,"top-left"); }
@@ -1615,13 +1664,15 @@ function applyBldg(){
 }
 function renderBldgLegend(){
   const b=st.bldg, el=$("#bSw"); if (!el) return;
-  const ov=b.on&&b.over>0?[[OVER_COLOR,`Taller than ${fmt(b.over)} ft`]]:[];
   let rows=[];
-  if (b.on&&b.color==="y") rows=BY_STOPS.map((s,k)=>[BY_COLORS[k],k===0?`Before ${BY_STOPS[1]}`:k===BY_STOPS.length-1?`${s} or later`:`${s}–${BY_STOPS[k+1]-1}`]).concat([[B_NONE,"No year"]]);
-  else if (b.on&&b.color==="lu"&&st.P) rows=st.P.dict.lu.map((t,i)=>[LU_COLORS[i],t]).concat([[B_NONE,"No lot match"]]);
-  else if (b.on&&b.color==="ub") rows=[[UB_ZERO,"0 units"],...ubGroups().map((g,k)=>[UB_MAP[k],groupLabel(g)]),[B_NONE,"No lot match"]];
-  else if (b.on&&b.color==="h") rows=BH_STOPS.map((s,k)=>[BH_COLORS[k],k===BH_STOPS.length-1?`${s}+ ft`:`${s}–${BH_STOPS[k+1]} ft`]).concat([[B_NONE,"No height"]]);
-  el.innerHTML=rows.concat(ov).map(([c,t])=>`<div class="lg"><i style="background:${c}"></i>${esc(t)}</div>`).join("");
+  if (b.on&&b.color==="y") rows=BY_STOPS.map((s,k)=>[BY_COLORS[k],k===0?`Before ${BY_STOPS[1]}`:k===BY_STOPS.length-1?`${s} or later`:`${s}–${BY_STOPS[k+1]-1}`,k]).concat([[B_NONE,"No year",99]]);
+  else if (b.on&&b.color==="lu"&&st.P) rows=st.P.dict.lu.map((t,i)=>[LU_COLORS[i],t,i]).concat([[B_NONE,"No lot match",99]]);
+  else if (b.on&&b.color==="ub") rows=[[UB_ZERO,"0 units",98],...ubStarts().map((x,k)=>[UB_MAP[k],ubLbl(ubStarts(),k),k]),[B_NONE,"No lot match",99]];
+  else if (b.on&&b.color==="h") rows=BH_STOPS.map((s,k)=>[BH_COLORS[k],k===BH_STOPS.length-1?`${s}+ ft`:`${s}–${BH_STOPS[k+1]} ft`,k]).concat([[B_NONE,"No height",99]]);
+  const BH=b.hid[b.color]||new Set();
+  const t=b.on&&bHlText();
+  el.innerHTML=rows.map(([c,t,k])=>`<div class="lg${BH.has(k)?" hid":""}" data-bk="${k}" title="Click to hide or show. ${MOD}-click to show only this one"><i style="background:${c}"></i>${esc(t)}</div>`).join("")
+    +(t?`<div class="lg bhl"><i style="background:transparent;border:2px solid ${OVER_COLOR}"></i>Outlined: ${esc(t)}${b.oth==="dim"?"; others faded":b.oth==="hide"?"; others hidden":""}</div>`:"");
 }
 function bldgsOf(bb){
   if (!map||!map.getSource("bldg")) return [];
@@ -1637,8 +1688,8 @@ function fillBuildings(bb,tries=0){
   if (map.getZoom()<BLDG_Z-0.01){ wait("Zoom in closer to list this lot's buildings."); map.once("idle",()=>fillBuildings(bb)); return; }
   const L=bldgsOf(bb);
   if (!L.length){ if (!map.areTilesLoaded()||tries<2){ wait("Loading…"); map.once("idle",()=>fillBuildings(bb,tries+1)); map.triggerRepaint(); } else wait("No building outlines on this lot."); return; }
-  const over=st.bldg.over>0?st.bldg.over:0, ok=L.filter(p=>p.h>0&&p.h<=MAX_H), tall=ok.length?ok[0].h:0, cols="grid-template-columns:minmax(0,1fr) 64px 52px";
-  el.innerHTML=`<div class="rows lotlist"><div class="r hd" style="${cols}"><span class="nm">Building</span><span class="val">Height</span><span class="val">Built</span></div>${L.map(p=>`<div class="r" style="${cols}"><span class="nm">${esc(p.nm||(p.n?"BIN "+p.n:"Building"))}${p.f&&FEATURE[p.f]?` <span class="soft">(${esc(FEATURE[p.f])})</span>`:""}</span><span class="val"${over&&p.h>over&&p.h<=MAX_H?` style="color:${OVER_COLOR};font-weight:700"`:""}>${p.h>MAX_H?`<span title="Listed as ${fmt(p.h)} ft, which can't be right">?</span>`:p.h?fmt(p.h)+" ft":"—"}</span><span class="val">${p.y||"—"}</span></div>`).join("")}</div>`+
+  const ok=L.filter(p=>p.h>0&&p.h<=MAX_H), tall=ok.length?ok[0].h:0, cols="grid-template-columns:minmax(0,1fr) 64px 52px";
+  el.innerHTML=`<div class="rows lotlist"><div class="r hd" style="${cols}"><span class="nm">Building</span><span class="val">Height</span><span class="val">Built</span></div>${L.map(p=>`<div class="r" style="${cols}"><span class="nm">${esc(p.nm||(p.n?"BIN "+p.n:"Building"))}${p.f&&FEATURE[p.f]?` <span class="soft">(${esc(FEATURE[p.f])})</span>`:""}</span><span class="val"${bHlTest(p)?` style="color:${OVER_COLOR};font-weight:700"`:""}>${p.h>MAX_H?`<span title="Listed as ${fmt(p.h)} ft, which can't be right">?</span>`:p.h?fmt(p.h)+" ft":"—"}</span><span class="val">${p.y||"—"}</span></div>`).join("")}</div>`+
     kvHTML([["Buildings on the lot",fmt(L.length)],["Tallest roof",tall?fmt(tall)+" ft":"—"]]);
 }
 
@@ -1665,7 +1716,7 @@ const EMPTY={type:"FeatureCollection",features:[]};
 
 function buildColorBy(){
   const P=st.P, F=P.far, sel=$("#colorBy"), cur=st.colorBy, nt=F?"":" (not yet calculated)";
-  const opts=[["lu","Land use"],["ub","Units per building"],["yb","Year built"],["fl","Floors"],["bf","Built FAR"],
+  const opts=[["lu","Land use"],["ub","Units per lot"],["yb","Year built"],["fl","Floors"],["bf","Built FAR"],
     ["mf","Maximum FAR"+nt],["fd","Unused FAR"+nt],["fc","FAR capacity category"+nt],["zc","Use and bulk vs zoning"+nt],["dq","PLUTO data issues"]];
   if (F) for (const c of F.cols.filter(c=>c.kind==="bonus")){ const k=c.key.slice(4), sh=c.short||k.toUpperCase();
     opts.push(["b_"+k,`Maximum FAR with ${sh}`],["g_"+k,`${sh} gain (FAR added)`]); VIEW_LABEL["b_"+k]=`Maximum FAR with ${sh}`; VIEW_LABEL["g_"+k]=`${sh} gain`; }
@@ -1751,8 +1802,7 @@ function initMap(style){
       const hit=(id,sl)=>add({id,type:"fill",source:"zoning","source-layer":sl,layout:{visibility:"none"},paint:{"fill-color":"#000","fill-opacity":0}});
       hit("zd-hit","zd");
 
-      map.setPaintProperty("zd-hit","fill-color",["match",["slice",["coalesce",["get","z"],""],0,1],"R","#EBD58C","C","#E9A194","M","#C5B0DD",
-        ["case",["in","PARK",["coalesce",["get","z"],""]],"#A9D39E","#D9DDE1"]]);
+      zdColor();
       map.setPaintProperty("zd-hit","fill-opacity",zdFillOp());
       add({id:"zd-line",type:"line",source:"zoning","source-layer":"zd",layout:{visibility:"none","line-join":"round"},paint:{"line-color":"#262A2F","line-width":["interpolate",["linear"],["zoom"],11,0.6,15,1.4,18,2.2],"line-opacity":0.85}});
       add({id:"co-fill",type:"fill",source:"zoning","source-layer":"co",layout:{visibility:"none"},paint:{"fill-pattern":"hatch-co","fill-opacity":0.8}});
@@ -2657,13 +2707,13 @@ function wireOptions(){
 
 
   segBtns("sizeSeg","size",()=>{ const [bh,pd]=SIZES[st.opts.size]; document.documentElement.style.setProperty("--barH",bh); document.documentElement.style.setProperty("--pieD",pd); });
-  const pills=()=>{ const g=groupsFrom(st.opts.div), c=groupColors(g.length);
-    $("#ubPills").innerHTML=g.map((x,i)=>`<span style="background:${c[i]};color:${i>=g.length/2&&g.length>1?"#fff":"#14263B"}">${groupLabel(x)}</span>`).join(""); };
+  const pills=()=>{ const g=st.opts.ubS, c=groupColors(g.length);
+    $("#ubPills").innerHTML=g.map((x,i)=>`<span style="background:${c[i]};color:${i>=g.length/2&&g.length>1?"#fff":"#14263B"}">${ubLbl(g,i)}</span>`).join(""); };
   $("#ubPreset").onchange=e=>{ const v=e.target.value, box=$("#ubCustom"); box.hidden=v!=="custom"; $("#ubErr").hidden=true;
-    if (v==="custom"){ box.value=divText(st.opts.div); box.focus(); return; }
-    st.opts.div=v==="all"?Array(8).fill(true):parseGroups(v).div; pills(); renderProfile(); };
+    if (v==="custom"){ box.value=divText(st.opts.ubS); box.focus(); return; }
+    st.opts.ubS=v==="all"?[...UB_STARTS]:parseGroups(v).starts; pills(); renderProfile(); };
   $("#ubCustom").oninput=e=>{ const r=parseGroups(e.target.value); e.target.classList.toggle("bad",!!r.err);
-    $("#ubErr").hidden=!r.err; $("#ubErr").textContent=r.err||""; if (r.div){ st.opts.div=r.div; pills(); renderProfile(); } };
+    $("#ubErr").hidden=!r.err; $("#ubErr").textContent=r.err||""; if (r.starts){ st.opts.ubS=r.starts; pills(); renderProfile(); } };
   pills();
   $("#luFilter").innerHTML=st.P.dict.lu.map((t,i)=>`<label><input type="checkbox" data-lu="${i}" checked><i style="background:${LU_COLORS[i]}"></i><span>${t}</span></label>`).join("");
   $("#boroFilter").innerHTML=Object.entries(BORO).map(([b,t])=>`<label><input type="checkbox" data-boro="${b}" ${st.opts.boroExcl.has(+b)?"":"checked"}><span>${t}</span></label>`).join("");
@@ -2684,25 +2734,40 @@ function wireOptions(){
     if (t.matches("[data-col]")){ const v=st.colorBy, i=t.dataset.col, c=t.value; setColors(C=>{ (C.custom[v]=C.custom[v]||{})[i]=c; }); }
     else if (t.id==="palSel"){ const v=st.colorBy; setColors(C=>{ C.scheme[v]=t.value; delete C.custom[v]; }); } });
   $("#swatches").addEventListener("click",e=>{ if ((e.ctrlKey||e.metaKey)&&e.target.closest(".pick")) e.preventDefault(); const r=e.target.closest("[data-resetcol]"); if (r){ e.stopPropagation(); const v=r.dataset.resetcol; setColors(C=>{ delete C.custom[v]; delete C.scheme[v]; }); } },true);
-  $("#swatches").onclick=e=>{ if (e.target.closest("#palSel,.palrow,[data-resetcol]")||(!(e.ctrlKey||e.metaKey)&&e.target.closest(".pick"))) return;
-    const ub=e.target.closest("[data-ubedit],[data-ubdel],[data-ubadd],[data-ubdone],[data-ubreset]");
-    if (ub){ const d=ub.dataset, div=[...st.map.ubDiv], G=ubGroups();
-      if ("ubedit" in d){ st.ubEdit=true; return renderLegend(); }
-      if ("ubdone" in d){ st.ubEdit=false; return renderLegend(); }
-      if ("ubreset" in d) return setUbDiv([...UB_DIV0]);
-      if ("ubadd" in d){ const b=+$("#ubSplit").value; div[b-1]=true; return setUbDiv(div); }
-      if ("ubdel" in d){ const k=+d.ubdel; if (G.length<2) return; const b=k?G[k][0]:G[1][0]; div[b-1]=false; return setUbDiv(div); } }
+  $("#swatches").onclick=e=>{ if (!e.target.closest("[data-bkedit]")&&e.target.closest("#palSel,.palrow,[data-resetcol]")||(!(e.ctrlKey||e.metaKey)&&e.target.closest(".pick"))) return;
+    if (e.target.closest(".bked")&&!e.target.closest("button")) return;
+    const ub=e.target.closest("[data-bkedit],[data-bkdone],[data-ubdel],[data-ubadd],[data-ubreset],[data-ybdel],[data-ybadd],[data-ybreset]");
+    if (ub){ const d=ub.dataset, S=ubStarts();
+      if ("bkedit" in d){ st.bkEdit=st.bkEdit===st.colorBy?null:st.colorBy; return renderLegend(); }
+      if ("bkdone" in d){ st.bkEdit=null; return renderLegend(); }
+      if ("ubreset" in d) return setUbStarts([...UB_STARTS]);
+      if ("ubadd" in d){ const x=Math.round(+$("#ubAdd").value); if (!(x>=2&&x<=9999)) return toast("Enter a number of units from 2 to 9,999."); if (S.includes(x)) return toast(`A bucket already starts at ${x}.`); return setUbStarts([...S,x]); }
+      if ("ubdel" in d) return setUbStarts(S.filter(x=>x!==+d.ubdel));
+      if ("ybreset" in d) return setYbBr([...YB_BR0]);
+      if ("ybdel" in d) return setYbBr(ybBr().filter(y=>y!==+d.ybdel));
+      if ("ybadd" in d){ const y=Math.round(+$("#ybAdd").value); if (!(y>=1800&&y<=2030)) return toast("Enter a year from 1800 to 2030."); if (ybBr().includes(y)) return toast(`${y} already starts a bucket.`); return setYbBr([...ybBr(),y]); } }
+    const zk=e.target.closest("[data-zk]");
+    if (zk){ const H=st.map.zdHid, k=+zk.dataset.zk;
+      if (e.ctrlKey||e.metaKey){ const solo=!H.has(k)&&ZD_KEY.every((_,j)=>j===k||H.has(j)); H.clear(); if (!solo) ZD_KEY.forEach((_,j)=>j!==k&&H.add(j)); } else H.has(k)?H.delete(k):H.add(k);
+      zdColor(); return renderLegend(); }
     const d=e.target.closest("[data-c]"); if(!d) return; const H=st.map.hidden[st.colorBy], c=+d.dataset.c;
-    const grp=k=>st.colorBy==="ub"&&k<9?(ubGroups().find(g=>g[0]===k)||[k]):[k], cs=grp(c);
+    const grp=k=>[k], cs=grp(c);
     if (e.ctrlKey||e.metaKey){ const rest=$$("#swatches [data-c]").map(x=>+x.dataset.c).filter(k=>k!==c), solo=!H.has(c)&&rest.every(k=>H.has(k));
       H.clear(); if (!solo) rest.forEach(k=>grp(k).forEach(x=>H.add(x))); return restyleLots(); }
     const on=H.has(c); cs.forEach(x=>on?H.delete(x):H.add(x)); restyleLots(); };
-  $("#swatches").addEventListener("change",e=>{ if (e.target.id==="ubSplit") st.ubSplit=+e.target.value; const t=e.target.closest("[data-ubfrom]"); if (!t) return;
-    const G=ubGroups(), k=+t.dataset.ubfrom, div=[...st.map.ubDiv]; div[G[k][0]-1]=false; div[+t.value-1]=true; setUbDiv(div); });
+
+  $("#swatches").addEventListener("keydown",e=>{ if (e.key==="Enter"&&(e.target.id==="ybAdd"||e.target.id==="ubAdd")){ e.preventDefault(); const b=$(`#swatches [data-${e.target.id==="ybAdd"?"yb":"ub"}add]`); if (b) b.click(); } });
   $("#bOn").onchange=e=>{ st.bldg.on=e.target.checked; applyBldg(); renderProfile(); };
   $("#b3d").onchange=e=>{ st.bldg.d3=e.target.checked; if (st.bldg.d3&&!st.bldg.on){ st.bldg.on=true; $("#bOn").checked=true; renderProfile(); } applyBldg(); };
   $("#bColor").onchange=e=>{ st.bldg.color=e.target.value; applyBldg(); };
-  $("#bOver").oninput=e=>{ st.bldg.over=Math.max(0,+e.target.value||0); applyBldg(); if (document.getElementById("bldgList")) renderProfile(); };
+  const bRe=()=>{ applyBldg(); if (document.getElementById("bldgList")) renderProfile(); };
+  $("#bHl").onchange=e=>{ const was=B_HL[st.bldg.hl], k=B_HL[e.target.value]; st.bldg.hl=e.target.value; if (!k||!was||was[1]!==k[1]){ st.bldg.a=st.bldg.b=null; $("#bA").value=$("#bB").value=""; } bRe(); if (k) $("#bA").focus(); };
+  $("#bA").oninput=e=>{ st.bldg.a=+e.target.value||null; bRe(); };
+  $("#bB").oninput=e=>{ st.bldg.b=+e.target.value||null; bRe(); };
+  $("#bOth").onchange=e=>{ st.bldg.oth=e.target.value; applyBldg(); };
+  $("#bSw").onclick=e=>{ const r=e.target.closest("[data-bk]"); if (!r) return; const H=st.bldg.hid[st.bldg.color]; if (!H) return; const k=+r.dataset.bk;
+    if (e.ctrlKey||e.metaKey){ const rest=$$("#bSw [data-bk]").map(x=>+x.dataset.bk).filter(j=>j!==k), solo=!H.has(k)&&rest.every(j=>H.has(j)); H.clear(); if (!solo) rest.forEach(j=>H.add(j)); }
+    else H.has(k)?H.delete(k):H.add(k); applyBldg(); };
   $("#lotOn").onchange=e=>{ st.map.colorsOff=!e.target.checked; setFillOpacity(); renderLegend(); };
   const setRange=()=>{ const a=parseFloat($("#rMin").value), b=parseFloat($("#rMax").value); if (Number.isFinite(a)&&Number.isFinite(b)&&b>a){ st.map.range[st.colorBy]=[a,b]; restyleLots(); } };
   $("#rMin").onchange=setRange; $("#rMax").onchange=setRange;
