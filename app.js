@@ -5,8 +5,35 @@ const LU_COLORS = ["#FEFFA8","#FCB842","#B16E00","#FF8341","#FC2929","#E362FB",
 const LU_NAMES = ["One & Two Family Buildings","Multi-Family Walk-Up Buildings","Multi-Family Elevator Buildings","Mixed Residential & Commercial Buildings",
   "Commercial & Office Buildings","Industrial & Manufacturing","Transportation & Utility","Public Facilities & Institutions","Open Space & Outdoor Recreation",
   "Parking Facilities","Vacant Land","Other"];
-const ZC_COLORS = ["#7FB77E","#C8423B","#7B4FA0","#2F7FC1","#D9D6CB","#C4CAD1"];
+const ZCV=[["Fits the rules tested","#7FB77E"],["Non-complying: floor area","#C8423B"],["Non-complying: height","#E0892B"],["Non-complying: dwelling units","#A85A86"],["Non-complying: lot coverage","#B8A13A"],
+  ["Non-conforming: use","#7B4FA0"],["Two or more","#3A2A4A"],["Entire FAR available (nothing built)","#2F7FC1"],["Not rated","#D9D6CB"],["Not yet modeled","#C4CAD1"]];
+const ZC_TESTS=[["use","Use","Non-conforming",true],["fa","Floor area","Non-complying",true],["ht","Height","Non-complying",false],["du","Dwelling units","Non-complying",false],["lc","Lot coverage","Non-complying",false]];
+const ZC_SHOW=[0,1,5,6,7,8,9];
+const zcT=()=>st.map.zcT||(st.map.zcT={use:true,fa:true});
+const zcCls=z=>{ const T=zcT(); return z===0?0:z===1?(T.fa?1:0):z===2?(T.use?5:0):z===3?7:z===4?8:z===5?9:-1; };
+const zcClsExpr=e=>{ const T=zcT(); return ["match",e,0,0,1,T.fa?1:0,2,T.use?5:0,3,7,4,8,5,9,-1]; };
+function zcTags(z){ const t=[];
+  if (z===1) t.push("Non-complying: floor area"); if (z===2) t.push("Non-conforming: use","Floor area not tested (the use isn't allowed here)");
+  if (z===0) t.push("Within the maximum FAR, use allowed"); if (z===3) t.push("Nothing built: entire FAR available"); if (z===4) t.push("Not rated"); if (z===5) t.push("Not yet modeled");
+  if (z<=3) t.push("Height, dwelling units and lot coverage: pending ZR review"); return t; }
 const FC_COLORS = ["#0B5D3B","#4E9C55","#AFC97E","#E7C463","#BE3E32","#95A0AE","#D9D6CB","#C4CAD1"];
+const FC_BR0=[0.25,1,2], FC_OVER=["#E39A80","#BE3E32","#7A1D17"];
+const r100=v=>{ const x=v*100, r=Math.round(x); return r-x===0.5&&r%2?r-1:r; };
+function fcBr(){ return (typeof st!=="undefined"&&st.map&&st.map.fcBr)||FC_BR0; }
+const fcDefault=()=>fcBr().join()===FC_BR0.join();
+function fcLay(){ const B=fcBr(), pos=B.filter(x=>x>0).map(x=>Math.round(x*100)), neg=B.filter(x=>x<0).map(x=>Math.round(x*100)); return {pos,neg,up:pos.length+1,m:pos.length+neg.length+2}; }
+function fcCls(raw,h){ if (!(raw<=7)) return 255; const L=fcLay(); if (raw>4) return L.m+raw-5; let j=0;
+  if (raw<4){ for (const p of L.pos) if (h>=p) j++; return L.pos.length-j; }
+  for (const q of L.neg) if (h<q) j++; return L.up+j; }
+const fcStep=(H,S,top)=>S.length?["step",H,top,...S.flatMap((x,k)=>[x,top-k-1])]:top;
+function fcClsExpr(FC,H){ const L=fcLay(); return ["match",FC,[0,1,2,3],fcStep(H,L.pos,L.pos.length),4,fcStep(H,L.neg,L.up+L.neg.length),5,L.m,6,L.m+1,7,L.m+2,255]; }
+const fcNum=h=>String(+(Math.abs(h)/100).toFixed(2));
+function fcNames(P){ const L=fcLay(), d=P.dict.fc, fixed=d.slice(5,8);
+  if (fcDefault()&&d.length>=5) return [...d.slice(0,5),...fixed];
+  const A=L.pos, k=A.length, N=L.neg, n=N.length, out=[];
+  for (let i=0;i<=k;i++) out.push(!k?"At or under maximum FAR":i===0?`${fcNum(A[k-1])}+ FAR left`:i===k?`0 to under ${fcNum(A[0])} FAR left`:`${fcNum(A[k-1-i])} to under ${fcNum(A[k-i])} FAR left`);
+  for (let j=0;j<=n;j++) out.push(!n?"Over modeled FAR":j===0?`Over by up to ${fcNum(N[n-1])} FAR`:j===n?`Over by more than ${fcNum(N[0])} FAR`:`Over by more than ${fcNum(N[n-j])}, up to ${fcNum(N[n-1-j])} FAR`);
+  return [...out,...fixed]; }
 const LOT_MINZOOM = 14;
 const LOT_ZOOMS = [14,13,12];
 const LOT_DEFAULT = matchMedia("(pointer:coarse)").matches||innerWidth<=820?14:12;
@@ -94,13 +121,13 @@ const bullet = r => `<span class="rb${MTA[r]==="#FCCC0A"?" dark":""}" style="bac
 const st = {
   releases:[], packs:new Map(), P:null, C:null, T:null, sels:[], view:"all", addMode:false, tapMode:null, addTo:null, combine:null, prevSel:null, pending:null,
   walk:{from:"pt",m:804.672}, lines:[], draft:null, mode:"view", peek:null, ownerShown:new Set(), colorBy:"lu", radiusPreset:804.672, clip:"touch", geoKind:"cd", base:null, curIdx:null,
-  rules:[], ruleForm:null, bldg:{on:false,color:"h",d3:false,hl:"off",a:null,b:null,oth:"dim",hid:{h:new Set(),y:new Set(),lu:new Set(),ub:new Set(),gray:new Set()}},
+  rules:[], ruleForm:null, farAdj:{mode:"pct",v:0}, bldg:{on:false,color:"h",d3:false,hl:"off",a:null,b:null,oth:"dim",hid:{h:new Set(),y:new Set(),lu:new Set(),ub:new Set(),gray:new Set()}},
   opts:{park:"part", style:"pies", size:"s", rules:[], ub0:false, luExcl:new Set(), boroExcl:new Set(), dq:{mode:"pluto"}, ubS:[...UB_STARTS], sort:{}, shut:new Set(["districts","misc","links"]), hideCat:{}, cmpMetric:{}, cmpRel:"cur",
         order:["pop","acs","lu","ub","fl","fc","zc","age","zone","mix","list"]},
   map:{lotZ:(()=>{ try{ const z=+localStorage.getItem("lp-lot-zoom"); return LOT_ZOOMS.includes(z)?z:LOT_DEFAULT; }catch(_){ return LOT_DEFAULT; } })(), blockAgg:{cat:"area",num:"mean",yb:"median",fl:"area",dq:"any"},
        opacity:0.85, fill:true, lotLines:true, labels:true, basemap:"map", ntas:true, tracts:false, dim:true,
        colorsOff:false, ubStarts:(()=>{ try{ const d=JSON.parse(localStorage.getItem("lp-ub-starts")||"null"); if (Array.isArray(d)&&d.length&&d.every(x=>Number.isInteger(x)&&x>0)) return ubClean(d);
-         const v=JSON.parse(localStorage.getItem("lp-ub-div")||"null"); if (Array.isArray(v)&&v.length===8) return [1,...UB_STARTS.slice(1).filter((x,i)=>v[i])]; }catch(_){} return [...UB_STARTS]; })(), ybBr:(()=>{ try{ const d=JSON.parse(localStorage.getItem("lp-yb-br")||"null"); if (Array.isArray(d)&&d.every(x=>Number.isInteger(x)&&x>1700&&x<2100)) return [...new Set(d)].sort((a,b)=>a-b); }catch(_){} return [...YB_BR0]; })(), hidden:{lu:new Set(),ub:new Set(),fc:new Set(),zc:new Set(),zn:new Set(),dq:new Set(),fl:new Set(),yb:new Set()}, zdHid:new Set(), range:{...RANGE_DEFAULT}, ramp:"blues",
+         const v=JSON.parse(localStorage.getItem("lp-ub-div")||"null"); if (Array.isArray(v)&&v.length===8) return [1,...UB_STARTS.slice(1).filter((x,i)=>v[i])]; }catch(_){} return [...UB_STARTS]; })(), ybBr:(()=>{ try{ const d=JSON.parse(localStorage.getItem("lp-yb-br")||"null"); if (Array.isArray(d)&&d.every(x=>Number.isInteger(x)&&x>1700&&x<2100)) return [...new Set(d)].sort((a,b)=>a-b); }catch(_){} return [...YB_BR0]; })(), fcBr:(()=>{ try{ const d=JSON.parse(localStorage.getItem("lp-fc-br")||"null"); if (Array.isArray(d)&&d.every(x=>typeof x==="number"&&x&&Math.abs(x)<=50)) return [...new Set(d)].sort((a,b)=>a-b); }catch(_){} return [...FC_BR0]; })(), hidden:{lu:new Set(),ub:new Set(),fc:new Set(),zc:new Set(),zn:new Set(),dq:new Set(),fl:new Set(),yb:new Set()}, zdHid:new Set(), range:{...RANGE_DEFAULT}, ramp:"blues",
        ntaNames:true, sub:{lines:true, rail:true, stations:true, names:false, entrances:true, platforms:true}, bus:{stops:false, routes:false}, rings:0,
        zon:{zd:false, co:false, sp:false, ss:false, lh:false, labels:true, mih:false, ih:false, tz:false, fr:false, ed:false, ldg:false, cz:false, wap:false, uwa:false, apj:false}},
   specs:{},
@@ -712,6 +739,9 @@ const ubLotCls=()=>ubClsExpr("i",["coalesce",["get","ub"],-1],UB_NONE,UB_UNK);
 function setYbBr(br){ st.map.ybBr=[...new Set(br)].sort((a,b)=>a-b); st.map.hidden.yb.clear();
   try{ st.map.ybBr.join()===YB_BR0.join()?localStorage.removeItem("lp-yb-br"):localStorage.setItem("lp-yb-br",JSON.stringify(st.map.ybBr)); }catch(_){}
   setColors(C=>{ delete C.custom.yb; }); }
+function setFcBr(br){ st.map.fcBr=[...new Set(br.map(x=>Math.round(x*100)/100))].filter(x=>x).sort((a,b)=>a-b); st.map.hidden.fc.clear();
+  try{ fcDefault()?localStorage.removeItem("lp-fc-br"):localStorage.setItem("lp-fc-br",JSON.stringify(st.map.fcBr)); }catch(_){}
+  setColors(C=>{ delete C.custom.fc; }); }
 function setUbStarts(a){ st.map.ubStarts=ubClean(a); st.map.hidden.ub.clear(); if (st.bldg.hid) st.bldg.hid.ub.clear();
   try{ localStorage.removeItem("lp-ub-div"); ubDefault()?localStorage.removeItem("lp-ub-starts"):localStorage.setItem("lp-ub-starts",JSON.stringify(st.map.ubStarts)); }catch(_){}
   setColors(C=>{ delete C.custom.ub; }); }
@@ -721,85 +751,125 @@ const ubColors=S=>(S.ub0?[UB_ZERO]:[]).concat(groupColors(S.starts.length));
 const MIX_CLASSES=[["Residential only","#F5D77B"],["Mixed, mostly residential","#F0A651"],["Mixed, about half and half","#DD7140"],["Mixed, mostly commercial","#BF4140"],["Commercial only","#8E2B4A"],["Neither recorded",NODATA]];
 const mixClass=r=>r===255?5:r===100?0:r===0?4:r>=75?1:r>=25?2:3;
 
+const NUM_OPS=[["lt","less than"],["le","at most"],["eq","exactly"],["ne","not"],["ge","at least"],["gt","more than"],["bw","between"],["unk","unknown"]];
+const YEAR_OPS=[["lt","before"],["le","in or before"],["eq","in"],["ne","not in"],["ge","in or after"],["gt","after"],["bw","between"],["unk","unknown"]];
 const RULE_FIELDS={
-  lu:{name:"Land use", ops:[["is","is"],["not","is not"]]},
-  ub:{name:"Housing units", ops:[["zero","are 0"],["unk","are unknown"],["lt","are fewer than"],["ge","are at least"]]},
-  yb:{name:"Year built", ops:[["unk","is unknown"],["lt","is before"],["ge","is in or after"]]},
-  fl:{name:"Floors", ops:[["unk","are unknown"],["lt","are fewer than"],["ge","are at least"]]},
-  bf:{name:"Built FAR", ops:[["unk","is unknown"],["lt","is below"],["ge","is at least"]]},
-  zn:{name:"Zoning district", ops:[["pre","starts with"],["unk","is none"]]}};
-const RULE_DEFAULT={lu:8,ub:5,yb:1900,fl:4,bf:1,zn:"PARK"};
-const RULE_FIRST={lu:"is",ub:"lt",yb:"lt",fl:"lt",bf:"lt",zn:"pre"};
-const RULE_QUICK=[["Parks and open space",{f:"lu",op:"is",v:8}],["Vacant land",{f:"lu",op:"is",v:10}],["Parking",{f:"lu",op:"is",v:9}],["0 housing units",{f:"ub",op:"zero"}]];
+  lu:{name:"Land use", verb:"is", t:"cat", ops:[["is",""],["not","not"]]},
+  ub:{name:"Housing units", verb:"are", t:"num", ops:NUM_OPS, step:1},
+  fl:{name:"Floors", verb:"are", t:"num", ops:NUM_OPS, step:1},
+  yb:{name:"Year built", verb:"is", t:"num", ops:YEAR_OPS, step:1},
+  bf:{name:"Built FAR", verb:"is", t:"num", ops:NUM_OPS, step:0.1},
+  la:{name:"Lot area", verb:"is", t:"num", ops:NUM_OPS, step:500, unit:"sq ft"},
+  zn:{name:"Zoning district", verb:"", t:"zn", ops:[["pre","starts with"],["npre","doesn't start with"],["eq","is"],["ne","is not"],["unk","is none"]]},
+  boro:{name:"Borough", verb:"is", t:"geo", ops:[["is",""],["not","not"]]},
+  nta:{name:"Neighborhood", verb:"is", t:"geo", ops:[["is",""],["not","not"]]},
+  cd:{name:"Community district", verb:"is", t:"geo", ops:[["is",""],["not","not"]]}};
+const RULE_DEFAULT={lu:8,ub:5,yb:1900,fl:4,bf:1,la:2000,zn:"PARK",boro:1};
+const RULE_DEFAULT2={ub:10,yb:1950,fl:6,bf:2,la:5000};
+const RULE_FIRST={lu:"is",ub:"lt",yb:"lt",fl:"lt",bf:"lt",la:"lt",zn:"pre",boro:"is",nta:"is",cd:"is"};
+const RULE_QUICK=[["Parks and open space",{f:"lu",op:"is",v:8}],["Vacant land",{f:"lu",op:"is",v:10}],["Parking",{f:"lu",op:"is",v:9}],["0 housing units",{f:"ub",op:"eq",v:0}]];
+const ruleOp=r=>r.f==="ub"&&r.op==="zero"?"eq":r.op;
 const ruleNeedsV=r=>r.op!=="zero"&&r.op!=="unk";
-function ruleText(r){ const F=RULE_FIELDS[r.f], op=(F.ops.find(o=>o[0]===r.op)||F.ops[0])[1];
-  const v=!ruleNeedsV(r)?"":r.f==="lu"?st.P.dict.lu[r.v]:r.f==="zn"?String(r.v).toUpperCase():r.f==="bf"?fmt(r.v,2):String(r.v);
-  return `${F.name} ${op}${v?" "+v:""}`; }
-const zoneIdsFor=(P,r)=>{ const t=String(r.v||"").trim().toUpperCase(), out=[]; P.dict.zone.forEach((z,i)=>{ if (r.op==="unk"?!z:(t&&String(z||"").toUpperCase().startsWith(t))) out.push(i); }); return out; };
-function ruleHit(P,r){
-  const v=r.v, k=r.f==="ub"?UB_STARTS.indexOf(v):-1;
+const ruleFields=P=>Object.keys(RULE_FIELDS).filter(k=>k!=="cd"||P.cd);
+const geoOpts=(P,k)=>k==="boro"?Object.entries(BORO).map(([b,t])=>[+b,t]):P.areas.filter(a=>a.kind===k).map(a=>[a.code,a.name]).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),undefined,{numeric:true}));
+function ruleVal(P,f,v){ if (f==="lu") return P.dict.lu[v]; if (f==="zn") return String(v).toUpperCase(); if (f==="bf") return fmt(v,2); if (f==="la") return fmt(v)+" sq ft";
+  if (f==="boro") return BORO[v]||String(v); if (RULE_FIELDS[f].t==="geo"){ const a=P.areas[P.areaIdx.get(f+":"+v)]; return a?a.name:String(v); } return f==="yb"?String(v):fmt(v); }
+function ruleText(r){ const F=RULE_FIELDS[r.f], o=ruleOp(r), op=(F.ops.find(x=>x[0]===o)||F.ops[0])[1], P=st.P;
+  const v=!ruleNeedsV(r)?"":o==="bw"?`${ruleVal(P,r.f,Math.min(r.v,r.v2))} and ${ruleVal(P,r.f,Math.max(r.v,r.v2))}`:ruleVal(P,r.f,r.v);
+  return [F.name,F.verb,op,v].filter(Boolean).join(" "); }
+const zoneIdsFor=(P,r)=>{ const t=String(r.v||"").trim().toUpperCase(), o=r.op, out=[];
+  P.dict.zone.forEach((z,i)=>{ const s=String(z||"").toUpperCase(); if (o==="unk"?!z:o==="eq"?t&&s===t:o==="ne"?!!z&&s!==t:o==="npre"?!!z&&!s.startsWith(t):t&&s.startsWith(t)) out.push(i); }); return out; };
+const numCmp=(o,v,v2)=>{ const lo=Math.min(v,v2), hi=Math.max(v,v2);
+  return o==="lt"?x=>x<v:o==="le"?x=>x<=v:o==="eq"?x=>x===v:o==="ne"?x=>x!==v:o==="ge"?x=>x>=v:o==="gt"?x=>x>v:o==="bw"?x=>x>=lo&&x<=hi:()=>false; };
+function ruleCond(P,r){
+  const o=ruleOp(r), v=r.v;
+  const num=(get,ok,sc=1)=>{ if (o==="unk") return i=>!ok(i); const c=numCmp(o,Math.round(v*sc),Math.round((r.v2==null?v:r.v2)*sc)); return i=>ok(i)&&c(get(i)); };
   switch(r.f){
-    case "lu": return r.op==="not"?i=>P.lu[i]!==v:i=>P.lu[i]===v;
-    case "ub": return r.op==="zero"?i=>P.ub[i]===UB_NONE:r.op==="unk"?i=>P.ub[i]===UB_UNK:r.op==="lt"?i=>P.ub[i]===UB_NONE||P.ub[i]<k:i=>P.ub[i]>=k&&P.ub[i]<9;
-    case "yb": return r.op==="unk"?i=>!(P.year[i]>0):r.op==="lt"?i=>P.year[i]>0&&P.year[i]<v:i=>P.year[i]>0&&P.year[i]>=v;
-    case "fl": { const F=P.floors; if (!F) return r.op==="unk"?()=>true:()=>false;
-      return r.op==="unk"?i=>!(F[i]>0):r.op==="lt"?i=>F[i]>0&&F[i]<v:i=>F[i]>0&&F[i]>=v; }
-    case "bf": { const B=P.bfar, ok=i=>!Number.isNaN(B[i]); return r.op==="unk"?i=>!ok(i):r.op==="lt"?i=>ok(i)&&B[i]<v-1e-9:i=>ok(i)&&B[i]>=v-1e-9; }
+    case "lu": return o==="not"?i=>P.lu[i]!==v:i=>P.lu[i]===v;
+    case "ub": return num(i=>P.ub[i]===UB_NONE?0:P.units[i],i=>P.ub[i]!==UB_UNK);
+    case "yb": return num(i=>P.year[i],i=>P.year[i]>0);
+    case "fl": { const F=P.floors; if (!F) return o==="unk"?()=>true:()=>false; return num(i=>F[i],i=>F[i]>0); }
+    case "bf": { const B=P.bfar; return num(i=>Math.round(B[i]*100),i=>!Number.isNaN(B[i]),100); }
+    case "la": return num(i=>P.area[i],i=>P.area[i]>0);
     case "zn": { const ids=new Set(zoneIdsFor(P,r)); return i=>ids.has(P.zone[i]); }
+    case "boro": return o==="not"?i=>Math.floor(P.bbl[i]/1e9)!==v:i=>Math.floor(P.bbl[i]/1e9)===v;
+    default: { const A=P[r.f], ai=P.areaIdx.get(r.f+":"+v); if (!A||ai==null) return o==="not"?()=>true:()=>false; return o==="not"?i=>A[i]!==ai:i=>A[i]===ai; }
   }
-  return ()=>false;
 }
+function ruleHit(P,r){ const c=ruleCond(P,r); return r.keep?i=>!c(i):c; }
 function ruleTest(P,rules){
   if (!rules||!rules.length) return null;
   const fs=rules.map(r=>ruleHit(P,r));
   return fs.length===1?fs[0]:i=>{ for (const f of fs) if (f(i)) return true; return false; };
 }
-function ruleExpr(P,r){
-  const g=k=>["coalesce",["get",k],-1], v=r.v;
+const ruleExprCache=new Map();
+function idsExpr(P,c){ const hit=[], miss=[]; let a=-1,b=-1;
+  for (let i=0;i<P.n;i++){ if (c(i)){ hit.push(i); if (a<0) a=i; b=i; } else miss.push(i); }
+  if (!hit.length) return false; if (!miss.length) return true; const I=["get","i"];
+  if (b-a+1===hit.length) return ["all",[">=",I,a],["<=",I,b]];
+  return hit.length<=miss.length?["match",I,hit,true,false]:["match",I,miss,false,true]; }
+function ubExpr(P,c){ const codes=new Map();
+  for (let i=0;i<P.n;i++){ const b=P.ub[i]; let e=codes.get(b); if (!e) codes.set(b,e={hit:[],miss:[]}); (c(i)?e.hit:e.miss).push(i); }
+  const yes=[], m=["match",["coalesce",["get","ub"],-1]], I=["get","i"];
+  for (const [b,e] of codes){ if (!e.hit.length) continue; if (!e.miss.length){ yes.push(b); continue; }
+    m.push(b,e.hit.length<=e.miss.length?["match",I,e.hit,true,false]:["match",I,e.miss,false,true]); }
+  if (yes.length) m.push(yes,true); if (m.length===2) return false; m.push(false); return m; }
+function ruleCondExpr(P,r){
+  const g=k=>["coalesce",["get",k],-1], o=ruleOp(r), v=r.v, v2=r.v2==null?v:r.v2;
+  const num=(x,known,sc=1)=>{ if (o==="unk") return ["!",known]; const a=Math.round(v*sc), b=Math.round(v2*sc), lo=Math.min(a,b), hi=Math.max(a,b);
+    const c=o==="lt"?["<",x,a]:o==="le"?["<=",x,a]:o==="eq"?["==",x,a]:o==="ne"?["!=",x,a]:o==="ge"?[">=",x,a]:o==="gt"?[">",x,a]:["all",[">=",x,lo],["<=",x,hi]]; return ["all",known,c]; };
   switch(r.f){
-    case "lu": return [r.op==="not"?"!=":"==",g("lu"),v];
-    case "ub": { const k=UB_STARTS.indexOf(v), u=g("ub");
-      return r.op==="zero"?["==",u,UB_NONE]:r.op==="unk"?["any",["==",u,UB_UNK],["<",u,0]]:r.op==="lt"?["any",["==",u,UB_NONE],["all",[">=",u,0],["<",u,k]]]:["all",[">=",u,k],["<",u,9]]; }
-    case "yb": case "fl": { const x=g(r.f); return r.op==="unk"?["<=",x,0]:["all",[">",x,0],[r.op==="lt"?"<":">=",x,v]]; }
-    case "bf": { const x=g("bf"), c=Math.round(v*100); return r.op==="unk"?["<",x,0]:["all",[">=",x,0],[r.op==="lt"?"<":">=",x,c]]; }
+    case "lu": return [o==="not"?"!=":"==",g("lu"),v];
+    case "yb": case "fl": { const x=g(r.f); return num(x,[">",x,0]); }
+    case "bf": { const x=g("bf"); return num(x,[">=",x,0],100); }
     case "zn": { const ids=zoneIdsFor(P,r); return ids.length?["in",g("zn"),["literal",ids]]:false; }
   }
-  return false;
+  const k=P.id+"|"+ruleKey({...r,keep:false}); if (ruleExprCache.has(k)) return ruleExprCache.get(k);
+  const c=ruleCond(P,r), e=r.f==="ub"?ubExpr(P,c):idsExpr(P,c); if (ruleExprCache.size>12) ruleExprCache.clear(); ruleExprCache.set(k,e); return e;
 }
-const ruleKey=r=>JSON.stringify([r.f,r.op,ruleNeedsV(r)?r.v:null]);
+function ruleExpr(P,r){ const e=ruleCondExpr(P,r); return !r.keep?e:e===true?false:e===false?true:["!",e]; }
+const ruleKey=r=>JSON.stringify([r.f,ruleOp(r),ruleNeedsV(r)?r.v:null,ruleNeedsV(r)&&ruleOp(r)==="bw"?r.v2:null,!!r.keep]);
 const ruleCountCache=new Map();
 function ruleCount(P,rules){ const key=P.id+"|"+rules.map(ruleKey).join(); if (ruleCountCache.has(key)) return ruleCountCache.get(key);
   const t=ruleTest(P,rules); let n=0; if (t) for (let i=0;i<P.n;i++) if (t(i)) n++; ruleCountCache.set(key,n); return n; }
 const lowerFirst=t=>t.charAt(0).toLowerCase()+t.slice(1);
+const ruleChip=(r,map)=>r.keep?`${map?"Show only":"Count only"} where ${lowerFirst(ruleText(r))}`:ruleText(r);
 function rulesHTML(side){
-  const map=side==="map", R=map?st.rules:st.opts.rules, f=st.ruleForm&&st.ruleForm.side===side?st.ruleForm:null;
+  const map=side==="map", R=map?st.rules:st.opts.rules, f=st.ruleForm&&st.ruleForm.side===side?st.ruleForm:null, P=st.P;
   const cp=map?R:[...R,...[...st.opts.luExcl].map(k=>({f:"lu",op:"is",v:k}))];
-  let h=R.length?`<div class="rchips">${R.map((r,k)=>`<span class="rchip">${esc(ruleText(r))}<button data-rdel="${k}" aria-label="Remove this rule" title="Remove this rule">×</button></span>`).join("")}</div>`:"";
-  if (R.length&&map) h+=`<div class="rnote">${fmt(ruleCount(st.P,R))} lots hidden in every map view</div>`;
-  if (f){ const F=RULE_FIELDS[f.f], need=ruleNeedsV(f);
-    const val=!need?"":f.f==="lu"?`<select data-rv aria-label="Land use">${st.P.dict.lu.map((t,i)=>`<option value="${i}"${+f.v===i?" selected":""}>${esc(t)}</option>`).join("")}</select>`
-      :f.f==="ub"?`<select data-rv aria-label="Units">${UB_STARTS.slice(1).map(s=>`<option value="${s}"${+f.v===s?" selected":""}>${s}</option>`).join("")}</select>`
-      :f.f==="zn"?`<input data-rv type="text" value="${esc(f.v)}" placeholder="e.g. PARK, R6, M1" spellcheck="false" aria-label="District code starts with">`
-      :`<input data-rv type="number" value="${esc(f.v)}" step="${f.f==="bf"?0.1:1}" min="0" aria-label="Value">`;
-    h+=`<div class="rform"><div class="rrow2"><select data-rf aria-label="Field">${Object.entries(RULE_FIELDS).map(([k,x])=>`<option value="${k}"${k===f.f?" selected":""}>${x.name}</option>`).join("")}</select>`+
-      `<select data-rop aria-label="Condition">${F.ops.map(([k,t])=>`<option value="${k}"${k===f.op?" selected":""}>${t}</option>`).join("")}</select></div>`+
+  let h=R.length?`<div class="rchips">${R.map((r,k)=>`<span class="rchip">${esc(ruleChip(r,map))}<button data-rdel="${k}" aria-label="Remove this rule" title="Remove this rule">×</button></span>`).join("")}</div>`:"";
+  if (R.length&&map) h+=`<div class="rnote">${fmt(ruleCount(P,R))} lots hidden in every map view</div>`;
+  if (f){ const F=RULE_FIELDS[f.f], need=ruleNeedsV(f), opts=(a,cur)=>a.map(([k,t])=>`<option value="${esc(k)}"${String(k)===String(cur)?" selected":""}>${esc(t)}</option>`).join("");
+    const numIn=(a,v)=>`<input data-${a} type="number" value="${esc(v==null?"":v)}" step="${F.step||1}" min="0" aria-label="${a==="rv"?"Value":"Second value"}">`;
+    const val=!need?"":F.t==="cat"?`<select data-rv aria-label="Land use">${opts(P.dict.lu.map((t,i)=>[i,t]),f.v)}</select>`
+      :F.t==="geo"?`<select data-rv aria-label="${F.name}">${opts(geoOpts(P,f.f),f.v)}</select>`
+      :F.t==="zn"?`<input data-rv type="text" value="${esc(f.v)}" placeholder="e.g. PARK, R6, M1" spellcheck="false" aria-label="District code">`
+      :f.op==="bw"?`${numIn("rv",f.v)}<span class="rand">and</span>${numIn("rv2",f.v2)}${F.unit?`<span class="rand">${F.unit}</span>`:""}`:`${numIn("rv",f.v)}${F.unit?`<span class="rand">${F.unit}</span>`:""}`;
+    h+=`<div class="rform"><div class="rrow2"><select data-rkeep aria-label="What to do">${opts(map?[["0","Hide lots where"],["1","Show only lots where"]]:[["0","Leave out lots where"],["1","Count only lots where"]],f.keep?"1":"0")}</select></div>`+
+      `<div class="rrow2"><select data-rf aria-label="Field">${opts(ruleFields(P).map(k=>[k,RULE_FIELDS[k].name]),f.f)}</select>`+
+      `<select data-rop aria-label="Condition">${opts(F.ops.map(([k,t])=>[k,[F.verb,t].filter(Boolean).join(" ")]),f.op)}</select></div>`+
       (need?`<div class="rrow2">${val}</div>`:"")+
-      `<div class="rrow2 rbtns"><button class="mini" data-rcancel>Cancel</button><button class="mini on" data-rok>${map?"Hide":"Leave out"}</button></div>`+
+      `<div class="rrow2 rbtns"><button class="mini" data-rcancel>Cancel</button><button class="mini on" data-rok>${f.keep?(map?"Show only these":"Count only these"):(map?"Hide":"Leave out")}</button></div>`+
       `<div class="rquick">Common: ${RULE_QUICK.map(([t],k)=>`<button class="linkbtn" data-rq="${k}">${lowerFirst(t)}</button>`).join(", ")}</div></div>`; }
   else h+=`<div class="ract"><button class="mini" data-radd>${R.length?"Add another rule":map?"Hide lots by a rule":"Leave out lots by a rule"}</button>${cp.length?`<button class="mini" data-rcopy title="Copy these rules to the ${map?"profile figures":"map"}. After that the two sides stay separate.">Copy to ${map?"profile":"map"}</button>`:""}</div>`;
   return h;
 }
 function renderRules(){ const m=$("#mapRules"), p=$("#profRules"); if (m) m.innerHTML=rulesHTML("map"); if (p) p.innerHTML=rulesHTML("prof"); }
 function rulesChanged(side){ if (side==="map") restyleLots(true); else renderProfile(); renderRules(); }
+function ruleFormReset(f,k){ f.f=k; f.op=RULE_FIRST[k]; const F=RULE_FIELDS[k]; f.v=F.t==="geo"?(k==="boro"?1:(geoOpts(st.P,k)[0]||[""])[0]):RULE_DEFAULT[k]; f.v2=RULE_DEFAULT2[k]; }
 function rulesClick(e){
   const box=e.currentTarget, side=box.id==="mapRules"?"map":"prof", R=side==="map"?st.rules:st.opts.rules, t=e.target;
   const d=t.closest("[data-rdel]"); if (d){ R.splice(+d.dataset.rdel,1); return rulesChanged(side); }
-  if (t.closest("[data-radd]")){ st.ruleForm={side,f:"lu",op:"is",v:RULE_DEFAULT.lu}; return renderRules(); }
+  if (t.closest("[data-radd]")){ st.ruleForm={side,keep:false}; ruleFormReset(st.ruleForm,"lu"); return renderRules(); }
   if (t.closest("[data-rcancel]")){ st.ruleForm=null; return renderRules(); }
   const add=r=>{ if (!R.some(x=>ruleKey(x)===ruleKey(r))) R.push(r); st.ruleForm=null; rulesChanged(side); };
   const q=t.closest("[data-rq]"); if (q) return add({...RULE_QUICK[+q.dataset.rq][1]});
-  if (t.closest("[data-rok]")){ const f=st.ruleForm; if (!f) return; const r={f:f.f,op:f.op};
-    if (ruleNeedsV(f)){ const x=f.f==="zn"?String(f.v||"").trim().toUpperCase():+f.v; if (f.f==="zn"?!x:!Number.isFinite(x)) return box.querySelector("[data-rv]").focus(); r.v=x; }
+  if (t.closest("[data-rok]")){ const f=st.ruleForm; if (!f) return; const F=RULE_FIELDS[f.f], r={f:f.f,op:f.op}; if (f.keep) r.keep=true;
+    if (ruleNeedsV(f)){
+      if (F.t==="zn"){ const x=String(f.v||"").trim().toUpperCase(); if (!x) return box.querySelector("[data-rv]").focus(); r.v=x; }
+      else if (F.t==="geo") r.v=f.f==="boro"?+f.v:String(f.v);
+      else { const x=+f.v; if (f.v===""||f.v==null||!Number.isFinite(x)) return box.querySelector("[data-rv]").focus(); r.v=x;
+        if (f.op==="bw"){ const y=+f.v2; if (f.v2===""||f.v2==null||!Number.isFinite(y)) return box.querySelector("[data-rv2]").focus(); r.v=Math.min(x,y); r.v2=Math.max(x,y); } } }
     return add(r); }
   if (t.closest("[data-rcopy]")){ const toMap=side==="prof", src=toMap?[...st.opts.rules,...[...st.opts.luExcl].map(k=>({f:"lu",op:"is",v:k}))]:st.rules, dst=toMap?st.rules:st.opts.rules;
     for (const r of src) if (!dst.some(x=>ruleKey(x)===ruleKey(r))) dst.push({...r});
@@ -808,9 +878,11 @@ function rulesClick(e){
 }
 function rulesInput(e){
   const f=st.ruleForm, t=e.target; if (!f) return;
-  if (t.matches("[data-rf]")){ f.f=t.value; f.op=RULE_FIRST[f.f]; f.v=RULE_DEFAULT[f.f]; return renderRules(); }
+  if (t.matches("[data-rkeep]")){ f.keep=t.value==="1"; return renderRules(); }
+  if (t.matches("[data-rf]")){ ruleFormReset(f,t.value); return renderRules(); }
   if (t.matches("[data-rop]")){ f.op=t.value; return renderRules(); }
   if (t.matches("[data-rv]")) f.v=t.value;
+  if (t.matches("[data-rv2]")) f.v2=t.value;
 }
 function parseGroups(text){
   const toks=text.split(/[,;|·]/).map(t=>t.trim()).filter(Boolean);
@@ -832,9 +904,9 @@ function median(arr){ if(!arr.length) return null; const a=Float64Array.from(arr
 
 function computeStats(P, idx, o, allLots){
   const starts=o.ubS, z0=o.ub0?1:0, G=starts.length+z0;
-  const rt=ruleTest(P,o.rules||[]);
+  const rt=ruleTest(P,o.rules||[]), FA=farA(P), adj=FA!==P, FV=P.far?fcView(P):null;
   const S={lots:0,area:0,units:0,resLots:0,starts,ub0:!!z0,ub0n:0,ubUnk:0,ruleOut:0, luL:new Float64Array(12),luA:new Float64Array(12),luU:new Float64Array(12),
-    ubL:new Float64Array(G),ubA:new Float64Array(G),ubU:new Float64Array(G), mxL:new Float64Array(MIX_CLASSES.length),mxA:new Float64Array(MIX_CLASSES.length),mxU:new Float64Array(MIX_CLASSES.length), mixed:0, mixedUnits:0, flL:new Float64Array(9),flA:new Float64Array(9),flU:new Float64Array(9), fcL:new Float64Array(8), zone:new Map(),
+    ubL:new Float64Array(G),ubA:new Float64Array(G),ubU:new Float64Array(G), mxL:new Float64Array(MIX_CLASSES.length),mxA:new Float64Array(MIX_CLASSES.length),mxU:new Float64Array(MIX_CLASSES.length), mixed:0, mixedUnits:0, flL:new Float64Array(9),flA:new Float64Array(9),flU:new Float64Array(9), fcL:new Float64Array(fcLay().m+3), zone:new Map(),
     dec:new Float64Array(DECADES.length), ybc:new Float64Array(YB_CLASSES.length), dictZone:P.dict.zone, filtered:0, ids:[],
     hasFar:!!P.far&&!allLots, ageLots:0, dqLots:0, dqUnits:0, parkOut:0, parkCut:0, zcL:new Float64Array(8), zcN:0};
   const hasFar=S.hasFar;
@@ -855,15 +927,17 @@ function computeStats(P, idx, o, allLots){
     if (P.floors){ const k=flClass(P.floors[i]); S.flL[k]++; S.flA[k]+=a; S.flU[k]+=u; }
     const z=P.zone[i]; let zr=S.zone.get(z); if(!zr) S.zone.set(z,zr=[0,0,0]); zr[0]++; zr[1]+=a; zr[2]+=u;
     if (hasFar){
-      const fc=P.fc[i], mx=P.mfar[i], zc=P.zc[i]; if (zc<8){ S.zcL[zc]++; S.zcN++; }
-      if (fc<6 && mx>0){ S.filtered++; S.fcL[fc]++; sm+=mx; mfa+=mx*a; maxs.push(mx);
+      const fc=FA.fc[i], mx=FA.mfar[i], zc=FA.zc[i]; if (zc<8){ S.zcL[zc]++; S.zcN++; }
+      if (adj){ const m0=P.mfar[i], d0=P.fdiff[i]; if (P.fc[i]<6&&m0>0){ S.maxFA0=(S.maxFA0||0)+m0*a; if (d0>0) S.room0=(S.room0||0)+d0*a; } if (P.zc[i]===1) S.over0=(S.over0||0)+1; }
+      if (fc<6 && mx>0){ S.filtered++; S.fcL[FV[i]]++; sm+=mx; mfa+=mx*a; maxs.push(mx);
         const b=bfi; if(!Number.isNaN(b)){ built.push(b); bfa+=b*a; }
-        const d=P.fdiff[i]; if(!Number.isNaN(d)){ sd+=d; nd++; diffs.push(d); if(d<0)over++; else if(d>0){ under++; room+=d*a; } if(d<0.75)low++; }
+        const d=FA.fdiff[i]; if(!Number.isNaN(d)){ sd+=d; nd++; diffs.push(d); if(d<0)over++; else if(d>0){ under++; room+=d*a; } if(d<0.75)low++; }
         const y=P.year[i]; if(y>1800&&y<2030){ years.push(y); S.dec[y<1900?0:Math.min(13,Math.floor((y-1900)/10)+1)]++; } }
     } else {
       const b=bfi; if(!Number.isNaN(b)){ built.push(b); bfa+=b*a; }
       const y=P.year[i]; if(y>1800&&y<2030){ years.push(y); S.dec[y<1900?0:Math.min(13,Math.floor((y-1900)/10)+1)]++; } }
   }
+  S.adj=adj?farAdjTxt():""; if (adj){ S.maxFA0=S.maxFA0||0; S.room0=S.room0||0; S.over0=S.over0||0; }
   S.acres=S.area/43560; S.upa=S.acres?S.units/S.acres:null; S.medLot=median(areas);
   S.meanBuilt=built.length?built.reduce((x,y)=>x+y,0)/built.length:null; S.medBuilt=median(built);
   S.meanMax=S.filtered?sm/S.filtered:null; S.meanDiff=nd?sd/nd:null;
@@ -968,16 +1042,20 @@ function ffSpecs(specs){
   if (e.d&&e.d.b[0]){ const [pop,age,hh,hsz,hu,vac,pop10]=e.d.b, [npop,nage,,nhsz,,,npop10]=N.d.b;
     const tile=(k,v,sub)=>`<div class="ftile"><small>${k}</small><b>${v}</b>${sub?`<span>${sub}</span>`:""}</div>`, ch=(a,b)=>a&&b?`${a>=b?"+":""}${fmt((a/b-1)*100,1)}% since 2010`:"";
     const top=`<div class="ftiles">${tile("Population",fmt(pop),ch(pop,pop10))}${tile("Median age",fmt(age,1),`NYC ${fmt(nage,1)}`)}${tile("Households",fmt(hh),`${fmt(hsz,2)} people each · NYC ${fmt(nhsz,2)}`)}</div>`;
-    const mx=Math.max(...e.d.pyr.flat(),...N.d.pyr.flat())||1, w=v=>((v||0)/mx*100).toFixed(1);
+    const mx0=Math.max(...e.d.pyr.flat(),...N.d.pyr.flat())||0.01, stp=[0.5,1,2,2.5,5,10,20].find(x=>mx0*100/x<=3.2)||25, mx=Math.max(mx0,stp/100), w=v=>((v||0)/mx*100).toFixed(1);
+    const ticks=[]; for (let t=0;t<=mx*100+1e-9;t+=stp) ticks.push(t);
+    const tk=side=>ticks.slice(1).map(t=>`<em style="${side}:${(t/(mx*100)*100).toFixed(1)}%">${fmt(t,stp%1?1:0)}%</em>`).join("");
+    const grid=side=>ticks.slice(1).map(t=>`<u style="${side}:${(t/(mx*100)*100).toFixed(1)}%"></u>`).join("");
+    const ptip=(k,m,f,nm,nf)=>esc(`<b>${FF_BANDS[k]}</b><br>Male ${ffPct(m)} · Female ${ffPct(f)} of everyone here<br>NYC: male ${ffPct(nm)} · female ${ffPct(nf)}`);
     const pyr=`<div class="ffcap"><span>Age and sex</span><span class="fflg"><i class="m"></i>Male <i class="f"></i>Female <i class="dot"></i>NYC</span></div><div class="pyr">${FF_BANDS.map((b,k)=>k).reverse().map(k=>{ const m=e.d.pyr[0][k], f=e.d.pyr[1][k], nm=N.d.pyr[0][k], nf=N.d.pyr[1][k];
-      return `<div class="pr" data-k="${FF_BANDS[k]}" title="${FF_BANDS[k]}: male ${ffPct(m)}, female ${ffPct(f)} of everyone here (NYC ${ffPct(nm)} and ${ffPct(nf)})"><span class="pl"><i class="m" style="width:${w(m)}%"></i><b class="dot" style="right:${w(nm)}%"></b></span><span class="pk">${FF_BANDS[k]}</span><span class="pf"><i class="f" style="width:${w(f)}%"></i><b class="dot" style="left:${w(nf)}%"></b></span></div>`; }).join("")}</div>`;
+      return `<div class="pr" data-tip="${ptip(k,m,f,nm,nf)}"><span class="pl">${grid("right")}<i class="m" style="width:${w(m)}%"></i><b class="dot" style="right:${w(nm)}%"></b></span><span class="pk">${FF_BANDS[k]}</span><span class="pf">${grid("left")}<i class="f" style="width:${w(f)}%"></i><b class="dot" style="left:${w(nf)}%"></b></span></div>`; }).join("")}<div class="pr pax"><span class="pl">${tk("right")}</span><span class="pk">Share of<br>everyone</span><span class="pf">${tk("left")}</span></div></div>`;
     const rmx=Math.max(...e.d.race,...N.d.race)||1;
-    const race=`<div class="ffcap"><span>Race and Hispanic origin</span><span class="fflg"><i class="dot"></i>NYC</span></div><div class="ffbars">${FF_RACE.map((t,k)=>`<div class="fb" title="${t}: ${ffPct(e.d.race[k])} here, ${ffPct(N.d.race[k])} in NYC"><span class="fbl">${t}</span><span class="fbt"><i style="width:${((e.d.race[k]||0)/rmx*100).toFixed(1)}%"></i><b class="dot" style="left:${((N.d.race[k]||0)/rmx*100).toFixed(1)}%"></b></span><span class="fbv">${ffPct(e.d.race[k])}</span></div>`).join("")}</div>`;
+    const race=`<div class="ffcap"><span>Race and Hispanic origin</span><span class="fflg"><i class="dot"></i>NYC</span></div><div class="ffbars">${FF_RACE.map((t,k)=>`<div class="fb" data-tip="${esc(`<b>${t}</b><br>${ffPct(e.d.race[k])} of everyone here<br>NYC: ${ffPct(N.d.race[k])}`)}"><span class="fbl">${t}</span><span class="fbt"><i style="width:${((e.d.race[k]||0)/rmx*100).toFixed(1)}%"></i><b class="dot" style="left:${((N.d.race[k]||0)/rmx*100).toFixed(1)}%"></b></span><span class="fbv">${ffPct(e.d.race[k])}</span></div>`).join("")}</div>`;
     specs.pop={title:"People (2020 Census)",html:top+pyr+race+kvHTML([["Homes",fmt(hu)],["Empty homes",hu?`${fmt(vac)} (${fmt(vac/hu*100,1)}%)`:"—"]])+link}; }
   else specs.pop={title:"People (2020 Census)",placeholder:`The 2020 Census has no population for this ${name}.`};
   if (e.a){ const cols="grid-template-columns:minmax(0,1fr) 92px 64px"; let weak=false;
     const rows=FF_ACS.map(([t,k],i)=>{ const [v,m,ok]=e.a[i]; if (v!=null&&!ok) weak=true;
-      return `<div class="r" style="${cols}"><span class="nm">${t}</span><span class="val${v!=null&&!ok?" weak":""}" title="${m!=null?`Margin of error ± ${k==="$"?"$"+fmt(m):fmt(m*100,1)+" points"}`:""}">${ffVal(v,k)}${e.a[i][3]?"+":""}${v!=null&&!ok?"*":""}</span><span class="val nyc">${ffVal(N.a[i],k)}</span></div>`; }).join("");
+      return `<div class="r" style="${cols}"><span class="nm">${t}</span><span class="val${v!=null&&!ok?" weak":""}"${m!=null?` data-tip="${esc(`<b>${t}</b><br>${ffVal(v,k)} here, margin of error ± ${k==="$"?"$"+fmt(m):fmt(m*100,1)+" points"}${v!=null&&!ok?"<br>Not reliable: the margin is large compared with the estimate":""}`)}"`:""}>${ffVal(v,k)}${e.a[i][3]?"+":""}${v!=null&&!ok?"*":""}</span><span class="val nyc">${ffVal(N.a[i],k)}</span></div>`; }).join("");
     specs.acs={title:`Households and income (ACS ${F.meta.acs.slice(0,9)})`,html:`<div class="rows ffacs"><div class="r hd" style="${cols}"><span class="nm">Estimate</span><span class="val">Here</span><span class="val">NYC</span></div>${rows}</div>`+
       `<p class="ffsrc">${weak?"* Not reliable: the margin of error is large compared with the estimate. ":""}Hover a number for its margin of error.${one?"":" Medians are worked out from income and rent brackets, as FactFinder does."} ${F.meta.acs}.</p>`+left+linkA}; }
   else if (!one&&e.acsMiss&&e.acsMiss.length&&!list.every(s=>s.kind==="cd")){ const n=e.acsMiss.length;
@@ -1018,19 +1096,22 @@ function sectionSpecs(S){
     placeholder:"Maximum FAR for this release is being modeled separately and will be added later. Built FAR is from PLUTO floor area and lot area.",
     kv:[["Mean built FAR",fmt(S.meanBuilt,2)],["Median built FAR",fmt(S.medBuilt,2)],["Floor area built",fmt(S.builtFA)+" sq ft"],
         ["Mean maximum FAR","—"],["Mean unused FAR","—"],["Floor area allowed","—"],["Share of allowed floor area built","—"],["Underbuilt lots","—"],["Overbuilt lots","—"]]};
-  else { const fcRows=P.dict.fc.map((k,i)=>[FC_COLORS[i],k,pct(S.fcL[i],S.filtered),S.fcL[i]]).filter(r=>r[3]);
+  else { const fcRows=fcNames(P).map((k,i)=>[FC_COLORS[i],k,pct(S.fcL[i],S.filtered),S.fcL[i]]).filter(r=>r[3]);
     const tile=(k,v,sub)=>`<div class="ftile"><small>${k}</small><b>${v}</b>${sub?`<span>${sub}</span>`:""}</div>`, bmax=Math.max(S.builtFA,S.maxFA)||1;
     const fbar=(k,v,c)=>`<div class="fabar"><span>${k}</span><i><em style="width:${(v/bmax*100).toFixed(2)}%;background:${c}"></em></i><b>${fmt(v/1e6,v<1e7?2:1)}M sq ft</b></div>`;
     specs.fc={title:"Zoning capacity (FAR)",barCap:"Share of analyzed lots",cnt:true,
       tiles:[["Built FAR",fmt(S.meanBuilt,2),`mean · median ${fmt(S.medBuilt,2)}`],["Maximum FAR",fmt(S.meanMax,2),`mean · median ${fmt(S.medMax,2)}`],["FAR left",fmt(S.meanDiff,2),`mean · median ${fmt(S.medDiff,2)}`]],
-      top:`<div class="ftiles">${tile("Built FAR",fmt(S.meanBuilt,2),`mean · median ${fmt(S.medBuilt,2)}`)}${tile("Maximum FAR",fmt(S.meanMax,2),`mean · median ${fmt(S.medMax,2)}`)}${tile("FAR left",fmt(S.meanDiff,2),`mean · median ${fmt(S.medDiff,2)}`)}</div>`+
+      top:(S.adj?farAdjNote(S):"")+`<div class="ftiles">${tile("Built FAR",fmt(S.meanBuilt,2),`mean · median ${fmt(S.medBuilt,2)}`)}${tile("Maximum FAR",fmt(S.meanMax,2),`mean · median ${fmt(S.medMax,2)}`)}${tile("FAR left",fmt(S.meanDiff,2),`mean · median ${fmt(S.medDiff,2)}`)}</div>`+
         `<div class="fabars">${fbar("Floor area built",S.builtFA,"#5B6B7B")}${fbar("Floor area allowed",S.maxFA,"#0B5D3B")}</div>`+
         `<p class="fanote">${S.maxFA?`Built floor area is ${fmt(S.builtFA/S.maxFA*100,1)}% of what the analyzed lots are allowed. `:""}Underbuilt lots could add ${fmt(S.roomFA/1e6,1)}M sq ft.</p>`,
       charts:[{cap:"Analyzed lots",segs:fcRows.map(r=>seg(r[1],r[0],r[3],S.filtered,"of analyzed lots",fmt(r[3])+" lots"))}],
       bar:0, headers:["FAR left","% lots","Lots"], rows:fcRows,
       kv:[["Lots analyzed",fmt(S.filtered)],["Overbuilt lots",pctT(S.pctOver)],["Underbuilt lots",pctT(S.pctUnder)],["Lots with less than 0.75 FAR left",pctT(S.pctLow)]]};
-    if (S.zcN){ const zr=(P.dict.zc||[]).map((k,i)=>[ZC_COLORS[i],k,pct(S.zcL[i],S.zcN),S.zcL[i]]).filter(r=>r[3]);
-      specs.zc={title:"Use and bulk vs zoning",barCap:"Share of lots",cnt:true,
+    if (S.zcN){ const cl=new Float64Array(ZCV.length); S.zcL.forEach((n,z)=>{ const k=zcCls(z); if (k>=0) cl[k]+=n; });
+      const zr=ZC_SHOW.map(i=>[ZCV[i][1],ZCV[i][0],pct(cl[i],S.zcN),cl[i]]).filter(r=>r[3]), T=zcT();
+      specs.zc={title:"Use and bulk vs zoning",barCap:"Share of lots",cnt:true,top:S.adj?farAdjNote(S):undefined,
+        kv:[["Non-conforming: use",T.use?`${fmt(S.zcL[2])} lots`:"Not counted"],["Non-complying: floor area",T.fa?`${fmt(S.zcL[1])} lots`:"Not counted"],
+          ["Non-complying: height","Pending ZR review"],["Non-complying: dwelling units","Pending ZR review"],["Non-complying: lot coverage","Pending ZR review"]],
         charts:[{cap:"Lots",segs:zr.map(r=>seg(r[1],r[0],r[3],S.zcN,"of lots",fmt(r[3])+" lots"))}],
         bar:0, headers:["Status","% lots","Lots"], rows:zr}; } }
   if (P.floors){ const fn=[...FL_CLASSES.map(c=>c[0]),"Unknown"], fc=[...FL_COLORS,NODATA];
@@ -1178,9 +1259,10 @@ function lotSpecs(i){
     fkv.push(["Maximum FAR",`<span class="soft">${NOT_YET}</span>`]); }
   else {
     const base=F.cols.find(c=>c.kind==="base");
-    fkv.push([esc(base?base.label:"Maximum FAR"),fmt(F.base,2)],["Unused FAR",fmt(fd,2)],["Capacity category",P.fc[i]<P.dict.fc.length?esc(P.dict.fc[P.fc[i]]):"—"],
+    fkv.push([esc(base?base.label:"Maximum FAR"),fmt(F.base,2)],["Unused FAR",fmt(fd,2)],["Capacity category",P.fc[i]<8?esc(fcNames(P)[fcView(P)[i]]||"—"):"—"],
       ["Unbuilt floor area (unused FAR × lot area)",!Number.isNaN(fd)&&fd>0?fmt(fd*la)+" sq ft":"None"]);
     if (F.status) fkv.push(["Status",esc(FAR_STATUS[F.status]||F.status)]);
+    if (farAdjOn()){ const A=farA(P); if (A.mfar[i]!==P.mfar[i]) fkv.push([`What if maximum FAR changed by ${farAdjTxt()}`,`${fmt(A.mfar[i],2)} maximum, ${fmt(A.fdiff[i],2)} unused${A.zc[i]!==P.zc[i]?`; ${esc(lowerFirst(zcTags(A.zc[i])[0]))}`:""}`]); }
     for (const c of F.cols.filter(c=>c.kind==="bonus")) fkv.push([esc(c.label)+" (bonus)",Number.isNaN(c.v)?"—":`${fmt(c.v,2)} <span class="soft">${c.v-F.base>=0?"+":""}${fmt(c.v-F.base,2)}</span>`]);
     for (const c of F.cols.filter(c=>c.kind==="other")) fkv.push([esc(c.label),fmt(c.v,2)]); }
   fkv.push(["PLUTO residential FAR",!R?wait:fmt(g("ResidFAR"),2)],
@@ -1196,7 +1278,7 @@ function lotSpecs(i){
   if (st.bldg.on){ specs.bldgs={title:"Building outlines", html:`<div id="bldgList"><p class="notyet">Loading…</p></div>`}; setTimeout(()=>fillBuildings(Math.round(P.bbl[i])),0); }
   if (F && R && (R.far_trace||R.split_shares||R.far_use)) specs.trace={title:"How this FAR was calculated", kv:[
     ...(R.far_use?[["Use the maximum is for",esc(R.far_use)]]:[]),
-    ...(P.zc[i]<(P.dict.zc||[]).length?[["Use and bulk vs zoning",esc(P.dict.zc[P.zc[i]])]]:[]),
+    ...(P.zc[i]<6?[["Use and bulk vs zoning",zcTags(P.zc[i]).map(esc).join("<br>")]]:[]),
     ...(R.far_note?[["Note",esc(R.far_note)]]:[]),
     ...(R.split_shares?[["Share in each zoning district",esc(R.split_shares)]]:[]),...(R.far_trace?[["Portions and rules applied",`<code>${esc(R.far_trace)}</code>`]]:[])]};
   specs.districts={title:"Districts", kv:[["Community district",!R?wait:cd?(isJIA(cd)?`Joint interest area ${cd%100} (${BORO[Math.floor(cd/100)]||""}, PLUTO code ${cd})`:`${BORO[Math.floor(cd/100)]||""} CD ${cd%100}`):"—"],["City Council district",!R?wait:fmt(g("Council"))],
@@ -1283,7 +1365,7 @@ function cmpSpecs(cols){
   cat("lu","Land use",["lots","area","units"],lu); cat("ub","Housing by units per lot",["lots","area","units"],ub);
   if (P.floors) cat("fl","Floors",["lots","area","units"],fl);
   cat("age","Building age",["lots"],age); cat("zone","Zoning districts",["lots","area","units"],zone);
-  if (anyFar) cat("fc","Zoning capacity (FAR)",["lots"],S=>P.dict.fc.map((k,i)=>({name:k,color:FC_COLORS[i],v:[S.hasFar?S.fcL[i]:0,0,0]})));
+  if (anyFar) cat("fc","Zoning capacity (FAR)",["lots"],S=>fcNames(P).map((k,i)=>({name:k,color:FC_COLORS[i],v:[S.hasFar?S.fcL[i]:0,0,0]})));
   return specs;
 }
 function matrixHTML(key,sp){
@@ -1294,7 +1376,7 @@ function matrixHTML(key,sp){
   return ms+`<div class="mt"><table><thead>${head}</thead><tbody>${bars}${body}</tbody></table></div>`;
 }
 function filterChips(){
-  const P=st.P, f=[...[...st.opts.luExcl].map(k=>[`Without ${P.dict.lu[k]}`,"lu:"+k]),...st.opts.rules.map((r,k)=>[`Without lots where ${lowerFirst(ruleText(r))}`,"rule:"+k]),...[...st.opts.boroExcl].map(b=>[`Without ${BORO[b]}`,"boro:"+b]),
+  const P=st.P, f=[...[...st.opts.luExcl].map(k=>[`Without ${P.dict.lu[k]}`,"lu:"+k]),...st.opts.rules.map((r,k)=>[r.keep?`Only lots where ${lowerFirst(ruleText(r))}`:`Without lots where ${lowerFirst(ruleText(r))}`,"rule:"+k]),...[...st.opts.boroExcl].map(b=>[`Without ${BORO[b]}`,"boro:"+b]),
     ...(st.opts.dq.mode!=="pluto"?[["Flagged lots left out","dq:"]]:[])], nx=new Set(st.sels.flatMap(e=>e.sel.excl||[])).size;
   if (nx) f.push([`${fmt(nx)} lot${nx>1?"s":""} left out`,"ex:"]);
   return f.length?`<p class="chips2">${f.map(([t,k])=>`<span>${esc(t)}<button data-unf="${k}" aria-label="Remove this filter">×</button></span>`).join("")}</p>`:""; }
@@ -1372,9 +1454,8 @@ function renderProfile(){
   const order=st.opts.order.filter(k=>st.specs[k]);
   const shA=clippable(sel)&&clipsIn(sel).includes("touch")?shapeAcres(sel):null, over=shA&&S.acres>shA*1.2;
   const boros=[...new Set(Array.from(idx,i=>Math.floor(P.bbl[i]/1e9)))].sort();
-  const boroLine=boros.length>1||st.opts.boroExcl.size?`<p class="borol">${boros.length>1?`Spans ${boros.map(b=>BORO[b]).join(", ")}. Count only: ${boros.map(b=>`<button class="link" data-onlyboro="${b}">${BORO[b]}</button>`).join(" · ")}`:""}${st.opts.boroExcl.size?` ${[...st.opts.boroExcl].map(b=>BORO[b]).join(", ")} left out. <button class="link" data-onlyboro="all">Count every borough</button>`:""}</p>`:"";
   const dqLine=S.dqLots||st.opts.dq.mode!=="pluto"?`<p class="dqline">${fmt(S.dqLots)} lot${S.dqLots===1?"":"s"} here ${S.dqLots===1?"has":"have"} possible PLUTO data issues (${fmt(S.dqUnits)} units).<span class="dqfig">Figures: ${[["pluto","Count them"],["exclude","Leave them out"]].map(([k,t])=>`<button class="link${st.opts.dq.mode===k?" on":""}" data-dqmode="${k}">${t}</button>`).join(" · ")}${st.colorBy!=="dq"?` · <button class="link" data-dqview>Show on map</button>`:""}</span></p>`:"";
-  prof.innerHTML=`${filterChips()}${boroLine}${dqLine}${over?`<p class="warn spill">The lots counted cover ${fmt(S.acres,0)} acres, but the shape itself is ${fmt(shA,0)} acres: large lots (${st.opts.park==="whole"?"parks, ":""}rail yards, campuses) that only touch it count in full under <b>Intersecting</b>. <button class="link" data-clipto="center">Use Centroid within</button> or <button class="link" data-clipto="most">Majority within</button>${st.opts.park==="whole"?`, or count only the <button class="link" data-parkto="part">part of parks inside</button>`:""}.</p>`:""}${S.parkOut||S.parkCut?`<p class="dqline">Park rules: ${S.parkOut?`${fmt(S.parkOut)} park lot${S.parkOut===1?"":"s"} left out`:""}${S.parkOut&&S.parkCut?"; ":""}${S.parkCut?`${fmt(S.parkCut/43560,1)} acres of park outside the shape not counted`:""}. <button class="link" data-parkto="whole">Count whole parks</button></p>`:""}<div class="tiles">
+  prof.innerHTML=`${filterChips()}${dqLine}${over?`<p class="warn spill">The lots counted cover ${fmt(S.acres,0)} acres, but the shape itself is ${fmt(shA,0)} acres: large lots (${st.opts.park==="whole"?"parks, ":""}rail yards, campuses) that only touch it count in full under <b>Intersecting</b>. <button class="link" data-clipto="center">Use Centroid within</button> or <button class="link" data-clipto="most">Majority within</button>${st.opts.park==="whole"?`, or count only the <button class="link" data-parkto="part">part of parks inside</button>`:""}.</p>`:""}${S.parkOut||S.parkCut?`<p class="dqline">Park rules: ${S.parkOut?`${fmt(S.parkOut)} park lot${S.parkOut===1?"":"s"} left out`:""}${S.parkOut&&S.parkCut?"; ":""}${S.parkCut?`${fmt(S.parkCut/43560,1)} acres of park outside the shape not counted`:""}. <button class="link" data-parkto="whole">Count whole parks</button></p>`:""}<div class="tiles">
       <div><div class="v">${fmt(S.lots)}</div><div class="k">Tax lots</div></div>
       <div><div class="v">${fmt(S.acres,1)}</div><div class="k">Acres of lots</div></div>
       <div><div class="v">${fmt(S.units)}</div><div class="k">Housing units</div></div>
@@ -1385,6 +1466,36 @@ function renderProfile(){
 }
 
 const NONE_V=-99999;
+const FAR_ADJ={pct:[-50,100,5],pts:[-2,4,0.1]};
+const farAdjOn=()=>!!(st.farAdj&&st.farAdj.v&&st.P&&st.P.far);
+const farAdjTxt=()=>{ const a=st.farAdj; return a.mode==="pct"?`${a.v>0?"+":""}${a.v}%`:`${a.v>0?"+":"−"}${fmt(Math.abs(a.v),1)} FAR`; };
+const adjMax=m=>{ const a=st.farAdj; return a.mode==="pct"?m*(1+a.v/100):Math.max(0,m+a.v); };
+let farAdjCache=null;
+function farA(P){ if (!farAdjOn()) return P; const a=st.farAdj, k=P.id+"|"+a.mode+"|"+a.v; if (farAdjCache&&farAdjCache.k===k) return farAdjCache;
+  const n=P.n, mf=new Float32Array(P.mfar), fd=new Float32Array(P.fdiff), fc=new Uint8Array(P.fc), zc=new Uint8Array(P.zc), fh=new Float64Array(n);
+  for (let i=0;i<n;i++){ const m=P.mfar[i], d0=P.fdiff[i]; fh[i]=r100(d0); if (!(m>0)||P.fc[i]>4||Number.isNaN(d0)) continue;
+    const x=adjMax(m), d=d0+(x-m), M=r100(m), X=a.mode==="pct"?M*(1+a.v/100):Math.max(0,M+Math.round(a.v*100)), h=r100(d0)+X-M; mf[i]=x; fd[i]=d; fh[i]=h; fc[i]=h<0?4:0;
+    if (zc[i]<2) zc[i]=M-r100(d0)>X+1e-6?1:0; }
+  return farAdjCache={k,mfar:mf,fdiff:fd,fc,zc,fh}; }
+let fcvCache=null;
+function fcView(P){ const FA=farA(P), k=[P.id,!!P.far,farAdjOn()?st.farAdj.mode+st.farAdj.v:"",fcBr().join()].join("|"); if (fcvCache&&fcvCache.k===k) return fcvCache.v;
+  const v=new Uint8Array(P.n), H=FA.fh; for (let i=0;i<P.n;i++){ const r=FA.fc[i]; v[i]=fcCls(r,r<5?(H?H[i]:r100(P.fdiff[i])):0); }
+  fcvCache={k,v}; return v; }
+function farTileGet(v){
+  const a=st.farAdj, M=["coalesce",["get","mf"],NONE_V], F0=["coalesce",["get","fd"],NONE_V], X=a.mode==="pct"?["*",M,1+a.v/100]:["max",0,["+",M,Math.round(a.v*100)]];
+  const FC=["coalesce",["get","fc"],-1], ok=["all",[">",M,0],[">",F0,NONE_V],[">=",FC,0],["<=",FC,4]], D=["/",["+",F0,["-",X,M]],100];
+  if (v==="mf") return ["case",ok,["/",X,100],tileGet(v)];
+  if (v==="fd") return ["case",ok,D,tileGet(v)];
+  if (v==="fc"){ const H=["+",F0,["-",X,M]]; return fcClsExpr(["case",ok,["case",["<",H,0],4,0],FC],["case",ok,H,F0]); }
+  const Z=tileGet("zc"); return ["case",["all",ok,[">=",Z,0],["<",Z,2]],["case",[">",["-",M,F0],["+",X,0.000001]],1,0],Z]; }
+const lotGet=v=>farAdjOn()&&FAR_VIEWS.has(v)?farTileGet(v):v==="fc"?fcClsExpr(tileGet("fc"),["coalesce",["get","fd"],NONE_V]):tileGet(v);
+const faSq=v=>Math.abs(v)>=1e6?fmt(v/1e6,1)+"M sq ft":fmt(v)+" sq ft";
+function farAdjNote(S){ const d=S.maxFA-S.maxFA0, r=S.roomFA-S.room0;
+  return `<p class="faradjn">What if maximum FAR changed by <b>${S.adj}</b>: floor area allowed goes from ${faSq(S.maxFA0)} to ${faSq(S.maxFA)} (${d>=0?"+":"−"}${faSq(Math.abs(d))}). Room left on underbuilt lots goes from ${faSq(S.room0)} to ${faSq(S.roomFA)} (${r>=0?"+":"−"}${faSq(Math.abs(r))}).${S.zcN?` Lots over the limit: ${fmt(S.over0)} now, ${fmt(S.zcL[1])} after.`:""} <button class="link" data-faradj0>Back to current limits</button></p>`; }
+function syncFarAdj(){ const box=$("#farAdj"); if (!box) return; const v=st.colorBy, a=st.farAdj, [lo,hi,step]=FAR_ADJ[a.mode];
+  box.hidden=!(FAR_VIEWS.has(v)&&farReady(v)&&st.map.fill&&!st.map.colorsOff);
+  const r=$("#faR"); r.min=lo; r.max=hi; r.step=step; if (+r.value!==a.v) r.value=a.v;
+  $("#faVal").textContent=a.v?farAdjTxt():"No change"; $$("#faMode button").forEach(b=>b.classList.toggle("on",b.dataset.m===a.mode)); $("#faReset").disabled=!a.v; }
 const rangeFor=v=>st.map.range[v]||(st.map.range[v]=/^g_/.test(v)?[0,2]:[...RANGE_DEFAULT.mf]);
 function rampStops(v){ const [lo,hi]=rangeFor(v);
   if (v==="fd"&&schemeOf("fd")!=="standard"){ const a=Math.min(lo,-0.01), b=Math.max(hi,0.01), C=SCHEMES[schemeOf("fd")].c, mid=(C.length-1)/2, out=[];
@@ -1399,9 +1510,9 @@ function colorExpr(v, get){
   if (v==="fl"){ const f=["match",flClassExpr(get(v))]; FL_COLORS.forEach((c,i)=>f.push(i,c)); f.push(NODATA); return f; }
   const m=["match",get(v)];
   if (v==="lu"){ LU_COLORS.forEach((c,i)=>m.push(i,c)); m.push(NODATA); return m; }
-  if (v==="ub"){ const c=["match",get===tileGet?ubLotCls():get(v)]; UB_MAP.forEach((x,k)=>c.push(k,x)); c.push(UB_NONE,UB_ZERO); c.push(NODATA); return c; }
+  if (v==="ub"){ const c=["match",get!==stateGet?ubLotCls():get(v)]; UB_MAP.forEach((x,k)=>c.push(k,x)); c.push(UB_NONE,UB_ZERO); c.push(NODATA); return c; }
   if (v==="fc"){ FC_COLORS.forEach((c,i)=>m.push(i,c)); m.push(NODATA); return m; }
-  if (v==="zc"){ ZC_COLORS.forEach((c,i)=>m.push(i,c)); m.push(NODATA); return m; }
+  if (v==="zc"){ const z=["match",zcClsExpr(get(v))]; ZCV.forEach((c,i)=>z.push(i,c[1])); z.push(NODATA); return z; }
   if (v==="dq"){ DQ_COLORS.forEach((c,i)=>m.push(i,c)); m.push(DQ_COLORS[0]); return m; }
   if (v==="zn"){ st.P.dict.zone.forEach((z,i)=>m.push(i,zoneColor(z))); m.push(NODATA); return m; }
   if (v==="yb") return ["case",["<=",get("yb"),0],NODATA,["step",get("yb"),YB_CLASSES[0][3],...YB_CLASSES.slice(1).flatMap(c=>[c[1],c[3]])]];
@@ -1414,9 +1525,9 @@ const stateGet=v=>["coalesce",["feature-state","v"],-99999];
 const CLEAR="rgba(0,0,0,0)";
 const hidView=v=>CAT_VIEWS.has(v)||v==="yb";
 function fillColor(){
-  const v=st.colorBy, dq=v==="dq", col=dq?dqLotExpr():colorExpr(v,tileGet), hid=hidView(v)&&farReady(v)&&!dq?[...st.map.hidden[v]]:[], ex=dq?[]:[...st.opts.luExcl], c=["case"];
+  const v=st.colorBy, dq=v==="dq", col=dq?dqLotExpr():colorExpr(v,lotGet), hid=hidView(v)&&farReady(v)&&!dq?[...st.map.hidden[v]]:[], ex=dq?[]:[...st.opts.luExcl], c=["case"];
   const rx=st.rules.map(r=>ruleExpr(st.P,r)).filter(Boolean); if (rx.length) c.push(rx.length===1?rx[0]:["any",...rx],CLEAR);
-  if (hid.length) c.push(["in",v==="fl"?flClassExpr(["coalesce",["get",v],-1]):v==="ub"?ubLotCls():v==="yb"?ybClassExpr(["coalesce",["get",v],-1]):["coalesce",["get",v],-1],["literal",hid]],CLEAR);
+  if (hid.length) c.push(["in",v==="fl"?flClassExpr(["coalesce",["get",v],-1]):v==="ub"?ubLotCls():v==="yb"?ybClassExpr(["coalesce",["get",v],-1]):v==="zc"?zcClsExpr(lotGet(v)):lotGet(v),["literal",hid]],CLEAR);
   if (ex.length) c.push(["in",["get","lu"],["literal",ex]],["let","c",["to-rgba",col],["rgba",["at",0,["var","c"]],["at",1,["var","c"]],["at",2,["var","c"]],0.19]]);
   return c.length===1?col:[...c,col];
 }
@@ -1477,8 +1588,8 @@ function blockValues(P, v){
       for (let t=s;t<e;t++){ const i=P.blkLots[t]; if (ex.has(P.lu[i],i)) continue; const wt=ag==="lots"?1:ag==="units"?P.units[i]:(P.area[i]||1); if (!(wt>0)) continue; cnt[flClass(F[i])]+=wt; any=true; }
       if (any){ let best=0; for (let k=1;k<9;k++) if (cnt[k]>cnt[best]) best=k; out[j]=LO[best]; } }
     return out; }
-  const cat=CAT_VIEWS.has(v), arr=v==="lu"?P.lu:v==="ub"?P.ub:v==="zn"?P.zone:v==="fc"?P.fc:v==="zc"?P.zc:v==="dq"?dqAll(P):null;
-  const num=v==="bf"?P.bfar:v==="mf"?P.mfar:v==="fd"?P.fdiff:/^[bg]_/.test(v)&&P.far?(()=>{ const k="far_"+v.slice(2), b=P.far.data[k], base=P.mfar;
+  const FA=farA(P), cat=CAT_VIEWS.has(v), arr=v==="lu"?P.lu:v==="ub"?P.ub:v==="zn"?P.zone:v==="fc"?fcView(P):v==="zc"?FA.zc:v==="dq"?dqAll(P):null;
+  const num=v==="bf"?P.bfar:v==="mf"?FA.mfar:v==="fd"?FA.fdiff:/^[bg]_/.test(v)&&P.far?(()=>{ const k="far_"+v.slice(2), b=P.far.data[k], base=P.mfar;
     if (!b) return null; if (v[0]==="b") return b; const g=new Float32Array(P.n); for (let i=0;i<P.n;i++) g[i]=b[i]-base[i]; return g; })():null;
   const acc=new Map(), ag=st.map.blockAgg, US=v==="ub"?ubStarts():null;
   for (let j=0;j<B;j++){
@@ -1500,10 +1611,10 @@ let blockKey="", blockStateN=0;
 function styleBlocks(force){
   if (!map||!map.getSource("blocks")) return;
   const P=st.P, v=st.colorBy, hid=hidView(v)?st.map.hidden[v]:new Set();
-  const key=[P.id,v,[...st.opts.luExcl].join(),st.rules.map(ruleKey).join(),[...hid].join(),st.map.range[v],st.map.blockAgg[aggKind(v)],v==="yb"?ybBr().join():v==="ub"?ubStarts().join():"",v==="dq"?JSON.stringify(st.opts.dq)+(P.qa?1:0):""].join("|");
+  const key=[P.id,v,[...st.opts.luExcl].join(),st.rules.map(ruleKey).join(),[...hid].join(),st.map.range[v],st.map.blockAgg[aggKind(v)],v==="yb"?ybBr().join():v==="ub"?ubStarts().join():v==="fc"?fcBr().join():"",v==="dq"?JSON.stringify(st.opts.dq)+(P.qa?1:0):"",FAR_VIEWS.has(v)&&farAdjOn()?farAdjTxt():""].join("|");
   if (!force&&key===blockKey) return;
   blockKey=key; const vals=blockValues(P,v), sl={source:"blocks",sourceLayer:"blocks"};
-  for (let j=0;j<vals.length;j++){ const x=vals[j]; map.setFeatureState({...sl,id:j},{v:Number.isNaN(x)?null:x,h:hidView(v)&&!Number.isNaN(x)&&hid.has(v==="fl"?flClass(x):v==="yb"?ybClass(x):x)}); }
+  for (let j=0;j<vals.length;j++){ const x=vals[j]; map.setFeatureState({...sl,id:j},{v:Number.isNaN(x)?null:x,h:hidView(v)&&!Number.isNaN(x)&&hid.has(v==="fl"?flClass(x):v==="yb"?ybClass(x):v==="zc"?zcCls(x):x)}); }
   for (let j=vals.length;j<blockStateN;j++) map.setFeatureState({...sl,id:j},{v:null,h:false});
   blockStateN=Math.max(blockStateN,vals.length);
   const col=colorExpr(v,stateGet);
@@ -1517,12 +1628,13 @@ function renderLegend(){
   const sw=(code,c,t,ck=code)=>`<div${code!=null&&ready?` data-c="${code}" class="${H&&H.has(code)?"hid":""}" title="Click to hide or show. ${MOD}-click to show only this one"`:""}>${editable&&ck!=null&&code!==UB_UNK&&code!==UB_NONE?`<label class="pick" style="background:${c}" title="Change this color"><input type="color" data-col="${esc(String(ck))}" value="${c.toLowerCase()}" aria-label="Color for ${esc(t)}"></label>`:`<i style="background:${c}"></i>`}${esc(t)}</div>`;
   let h="";
   if (v==="lu") h=st.P.dict.lu.map((t,i)=>sw(i,LU_COLORS[i],t)).join("");
-  const bk=(v==="ub"||v==="yb")&&ready&&st.map.fill, editing=bk&&st.bkEdit===v;
+  const bk=(v==="ub"||v==="yb"||v==="fc")&&ready&&st.map.fill, editing=bk&&st.bkEdit===v;
   if (v==="ub"){ const S=ubStarts();
     h=(editing?ubEditor():"")+S.map((x,k)=>sw(k,UB_MAP[k],ubLbl(S,k),k)).join("")+sw(UB_NONE,UB_ZERO,"0 units")+sw(UB_UNK,NODATA,"Unknown"); }
-  if (v==="fc") h=(ready?st.P.dict.fc:st.P.dict.fc.slice(0,7)).map((t,i)=>sw(i,FC_COLORS[i],t)).join("");
-  if (v==="zc"){ const c=new Uint32Array(8); if (ready) for (const x of st.P.zc) if (x<8) c[x]++;
-    h=(st.P.dict.zc||[]).map((t,i)=>sw(i,ZC_COLORS[i],`${t} (${fmt(c[i])})`)).join("")||`<div class="shint">${NOT_YET}</div>`; }
+  if (v==="fc") h=(editing?fcEditor():"")+(ready?fcNames(st.P):st.P.dict.fc.slice(0,7)).map((t,i)=>sw(i,FC_COLORS[i],t)).join("");
+  if (v==="zc"){ const c=new Uint32Array(ZCV.length), T=zcT(); if (ready) for (const x of farA(st.P).zc){ const k=zcCls(x); if (k>=0) c[k]++; }
+    h=`<div class="zct"><span>Rules tested</span>${ZC_TESTS.map(([k,t,tag,ok])=>`<label class="${ok?"":"pend"}" title="${ok?`Tag lots that break this rule as ${tag.toLowerCase()}`:"Waiting for the Zoning Resolution values to be reviewed"}"><input type="checkbox" data-zct="${k}"${ok?(T[k]?" checked":""):" disabled"}>${t}${ok?"":" <small>pending</small>"}</label>`).join("")}</div>`
+      +(st.P.dict.zc&&st.P.dict.zc.length?ZC_SHOW.filter(i=>(i!==6||c[6])&&!(i===1&&!T.fa)&&!(i===5&&!T.use)).map(i=>sw(i,ZCV[i][1],`${ZCV[i][0]} (${fmt(c[i])})`)).join(""):`<div class="shint">${NOT_YET}</div>`); }
   if (v==="zn"){ const used=new Set(st.P.zone); h=st.P.dict.zone.map((z,i)=>used.has(i)?sw(i,zoneColor(z),z||"None",z||null):"").join(""); }
   if (v==="yb") h=(editing?ybEditor():"")+YB_CLASSES.map((c,k)=>sw(k,c[3],c[0],k)).join("")+sw(99,NODATA,"Unknown",null);
   if (v==="fl") h=FL_CLASSES.map((c,k)=>sw(k,FL_COLORS[k],c[0])).join("")+sw(8,NODATA,"Unknown",null)+(st.P.floors?"":`<div class="shint">This release has no floor counts.</div>`);
@@ -1541,7 +1653,7 @@ function renderLegend(){
   else if (colorsChanged(v)&&!st.map.colorsOff&&!editing) h+=`<div class="shint"><button class="linkbtn" data-resetcol="${v}">Reset colors</button></div>`;
   $("#swatches").innerHTML=h; $("#rangeBox").hidden=!cont||!ready||!st.map.fill||!!st.map.colorsOff; $("#colorBy").disabled=!!st.map.colorsOff;
   const ak=aggKind(v), as=$("#blockAgg"); as.innerHTML=AGG[ak].map(([k,t])=>`<option value="${k}"${st.map.blockAgg[ak]===k?" selected":""}>${t}</option>`).join("");
-  $(".aggrow").hidden=!ready||!st.map.fill||!!st.map.colorsOff; showZoom();
+  $(".aggrow").hidden=!ready||!st.map.fill||!!st.map.colorsOff; syncFarAdj(); showZoom();
 }
 function bkChips(items, attr){ return `<div class="bkchips">${items.map(([v,t,del])=>`<span class="bkc${del?"":" fixed"}">${esc(t)}${del?`<button ${attr}="${v}" title="Remove this start; the bucket joins the one before it" aria-label="Remove ${esc(t)}">✕</button>`:""}</span>`).join("")}</div>`; }
 function ubEditor(){
@@ -1549,6 +1661,13 @@ function ubEditor(){
   return `<div class="bked"><div class="bkt">Buckets start at</div>${bkChips(S.map(x=>[x,fmt(x),x>1]),"data-ubdel")}`+
     `<div class="bkadd">New bucket at <input id="ubAdd" type="number" min="2" max="9999" step="1" placeholder="7" aria-label="Units where a new bucket starts"> units <button class="mini" data-ubadd>Add</button></div>`+
     `<div class="bkfoot"><button class="linkbtn" data-ubreset${ubDefault()?" disabled":""}>Reset</button><button class="mini on" data-bkdone>Done</button></div></div>`;
+}
+function fcEditor(){
+  const B=fcBr();
+  return `<div class="bked"><div class="bkt">FAR left where buckets start</div>${bkChips([[0,"0 (the limit)",false],...B.map(x=>[x,(x<0?"−":"")+fcNum(x*100),true])],"data-fcdel")}`+
+    `<div class="bkadd">New bucket at <input id="fcAdd" type="number" min="-50" max="50" step="0.01" placeholder="0.5" aria-label="FAR left where a new bucket starts"> FAR left <button class="mini" data-fcadd>Add</button></div>`+
+    `<div class="shint">Below 0 means over the limit: −1 splits lots over by more than 1 FAR.</div>`+
+    `<div class="bkfoot"><button class="linkbtn" data-fcreset${fcDefault()?" disabled":""}>Reset</button><button class="mini on" data-bkdone>Done</button></div></div>`;
 }
 function ybEditor(){
   const B=ybBr();
@@ -1581,7 +1700,8 @@ function applyColors(){
   pick("ub",UB_BASE,9).forEach((c,i)=>UB_RAMP[i]=c);
   { const s=schemeOf("yb"), n=YB_CLASSES.length; (s==="standard"||!SCHEMES[s]?lerpCols(YB_BASE,n):sample(SCHEMES[s].c,n,s==="distinct")).forEach((c,i)=>YB_CLASSES[i][3]=c); }
   pick("fl",FL_BASE,8).forEach((c,i)=>FL_COLORS[i]=c);
-  const f=pick("fc",FC_BASE.slice(0,5),5); FC_BASE.forEach((c,i)=>FC_COLORS[i]=i<5?f[i]:c);
+  { const L=fcLay(), s=schemeOf("fc"), f=s==="standard"||!SCHEMES[s]?[...lerpCols(FC_BASE.slice(0,4),L.up),...lerpCols(FC_OVER,L.neg.length+1)]:sample(SCHEMES[s].c,L.m,s==="distinct");
+    FC_COLORS.length=0; FC_COLORS.push(...f,...FC_BASE.slice(5)); }
   const T={ub:ubDefault()?UB_RAMP:[],fc:FC_COLORS,fl:FL_COLORS};
   for (const [v,m] of Object.entries(st.colors.custom)) for (const [i,c] of Object.entries(m||{})) if (/^#[0-9a-f]{6}$/i.test(c)){
     if (T[v]) T[v][+i]=c; else if (v==="yb"&&YB_CLASSES[+i]) YB_CLASSES[+i][3]=c; }
@@ -1895,10 +2015,15 @@ function initMap(style){
     add({id:"draw-line",type:"line",source:"draw",paint:{"line-color":"#1B62A5","line-width":2.5}},true);
     add({id:"draw-pt",type:"circle",source:"draw",filter:["==",["geometry-type"],"Point"],paint:{"circle-radius":4.5,"circle-color":"#fff","circle-stroke-color":"#1B62A5","circle-stroke-width":2}},true);
     map.addSource("plines",{type:"geojson",data:EMPTY});
-    add({id:"pl-line",type:"line",source:"plines",filter:["==",["geometry-type"],"LineString"],layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["get","c"],"line-width":["interpolate",["linear"],["zoom"],10,2.5,15,5],"line-dasharray":[1.6,0.9],"line-opacity":["case",["get","draft"],0.6,1]}},true);
-    add({id:"pl-st",type:"circle",source:"plines",filter:["all",["==",["geometry-type"],"Point"],["!",["get","draft"]]],paint:{"circle-radius":["interpolate",["linear"],["zoom"],10,3,15,7],"circle-color":"#fff","circle-stroke-color":["get","c"],"circle-stroke-width":["interpolate",["linear"],["zoom"],10,1.5,15,3]}},true);
+    add({id:"pl-plat",type:"line",source:"plines",filter:["==",["get","t"],"plat"],layout:{"line-cap":"butt"},paint:{"line-color":["get","c"],"line-width":["interpolate",["linear"],["zoom"],12,2,16,9],"line-opacity":0.55}},true);
+    add({id:"pl-line",type:"line",source:"plines",filter:["all",["==",["geometry-type"],"LineString"],["!=",["get","t"],"plat"]],layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["get","c"],"line-width":["interpolate",["linear"],["zoom"],10,2.5,15,5],"line-dasharray":[1.6,0.9],"line-opacity":["case",["get","draft"],0.6,1]}},true);
+    add({id:"pl-ent",type:"circle",source:"plines",filter:["==",["get","t"],"ent"],paint:{"circle-radius":["interpolate",["linear"],["zoom"],12,2,16,4.5],"circle-color":["get","c"],"circle-stroke-color":"#fff","circle-stroke-width":1}},true);
+    add({id:"pl-st",type:"circle",source:"plines",filter:["all",["==",["geometry-type"],"Point"],["!",["get","draft"]],["!=",["get","t"],"ent"]],paint:{"circle-radius":["interpolate",["linear"],["zoom"],10,3,15,7],"circle-color":"#fff","circle-stroke-color":["get","c"],"circle-stroke-width":["interpolate",["linear"],["zoom"],10,1.5,15,3]}},true);
     add({id:"pl-draft",type:"circle",source:"plines",filter:["all",["==",["geometry-type"],"Point"],["get","draft"]],paint:{"circle-radius":5,"circle-color":"#fff","circle-stroke-color":["get","c"],"circle-stroke-width":2.5}},true);
-    add({id:"pl-name",type:"symbol",source:"plines",minzoom:12.5,filter:["==",["geometry-type"],"Point"],layout:{"text-field":["get","n"],"text-font":st.font,"text-size":11.5,"text-offset":[0.9,0],"text-anchor":"left","text-optional":true},paint:{"text-color":"#14263B","text-halo-color":"#fff","text-halo-width":1.8}},true);
+    add({id:"pl-name",type:"symbol",source:"plines",minzoom:12.5,filter:["all",["==",["geometry-type"],"Point"],["has","n"]],layout:{"text-field":["get","n"],"text-font":st.font,"text-size":11.5,"text-offset":[0.9,0],"text-anchor":"left","text-optional":true},paint:{"text-color":"#14263B","text-halo-color":"#fff","text-halo-width":1.8}},true);
+    map.addSource("pledit",{type:"geojson",data:EMPTY});
+    add({id:"ple-ln",type:"line",source:"pledit",filter:["==",["geometry-type"],"LineString"],paint:{"line-color":["get","c"],"line-width":4,"line-opacity":0.6,"line-dasharray":[1,1]}},true);
+    add({id:"ple-pt",type:"circle",source:"pledit",filter:["==",["geometry-type"],"Point"],paint:{"circle-radius":["match",["get","k"],"s",7,"m",4,5],"circle-color":["match",["get","k"],"s","#fff","m","rgba(255,255,255,0.9)",["get","c"]],"circle-stroke-color":["match",["get","k"],"s",["get","c"],"m",["get","c"],"#fff"],"circle-stroke-width":2}},true);
     drawPLines();
     styleBlocks(true); renderLegend(); applyMapOpts(); applyBldg(); drawSelection(); if (st.T) drawTransit();
     map.on("moveend",updateStationLabels);
@@ -2103,47 +2228,141 @@ const IBX={name:"Interborough Express",color:"#8E44AD",preset:"ibx",stops:[[-74.
   path:[[-74.02587,40.64016],[-74.02246,40.63809],[-74.02156,40.63765],[-74.013,40.63531],[-74.0102,40.63447],[-74.0095,40.63411],[-73.99827,40.62733],[-73.99643,40.62628],[-73.995,40.62569],[-73.99409,40.62547],[-73.99341,40.62537],[-73.99253,40.62533],[-73.9916,40.62536],[-73.98429,40.62607],[-73.97255,40.62793],[-73.9578,40.62952],[-73.95217,40.63006],[-73.94178,40.6312],[-73.94069,40.63137],[-73.93928,40.6317],[-73.9384,40.63197],[-73.93693,40.63255],[-73.92636,40.63803],[-73.92501,40.63879],[-73.92377,40.63961],[-73.91906,40.64337],[-73.91599,40.64572],[-73.90232,40.65461],[-73.90131,40.65537],[-73.90052,40.6562],[-73.89998,40.65708],[-73.89965,40.65826],[-73.89965,40.65936],[-73.89987,40.66053],[-73.90103,40.66511],[-73.90249,40.67073],[-73.90301,40.67232],[-73.90569,40.68279],[-73.90592,40.68421],[-73.90587,40.68535],[-73.90574,40.68607],[-73.90524,40.68745],[-73.90463,40.68846],[-73.90397,40.68925],[-73.90217,40.69102],[-73.90124,40.69208],[-73.90061,40.69301],[-73.89917,40.69548],[-73.89808,40.69696],[-73.89638,40.69877],[-73.89351,40.70159],[-73.89244,40.70283],[-73.89144,40.70428],[-73.89075,40.70589],[-73.88993,40.70945],[-73.88953,40.71079],[-73.88796,40.71424],[-73.88621,40.71781],[-73.88559,40.71926],[-73.88524,40.72039],[-73.88488,40.72257],[-73.88483,40.72358],[-73.88488,40.72457],[-73.88525,40.7268],[-73.88599,40.72969],[-73.88686,40.7322],[-73.88829,40.73559],[-73.88996,40.73884],[-73.89173,40.74212],[-73.89387,40.74559]],
   note:"18 stations from the MTA's preliminary plan, placed where the Bay Ridge Branch and Fremont Secondary tracks (OpenStreetMap) cross each station's street."};
 const pStop=id=>{ const m=/^p(\d+)\.(\d+)$/.exec(id||""); if (!m) return null; const L=st.lines[+m[1]], s=L&&L.stops[+m[2]]; return s?{lng:s[0],lat:s[1],name:s[2],line:L,li:+m[1],si:+m[2]}:null; };
-const encLine=L=>[L.name,L.color,L.stops.map(([x,y,n])=>`${x.toFixed(5)},${y.toFixed(5)},${n}`).join(";")].concat(L.hidden?["h"]:[""]).concat(L.preset?[L.preset]:[]).join("~");
-function parseLine(s){ const [name,color,stops,h,pre]=s.split("~"); if (!stops||!/^#[0-9a-f]{6}$/i.test(color)) return null;
+const PL_LITE=c=>lerpHex(c,"#FFFFFF",0.3);
+const plAnchor=L=>L.ext?1:0;
+const r5=a=>a.map(v=>+(+v).toFixed(5));
+function catmull(P,n=10){ if (P.length<3) return P; const out=[P[0]];
+  for (let i=0;i<P.length-1;i++){ const p0=P[i-1]||P[i], p1=P[i], p2=P[i+1], p3=P[i+2]||P[i+1];
+    for (let t=1;t<=n;t++){ const u=t/n, u2=u*u, u3=u2*u; out.push([0,1].map(k=>0.5*(2*p1[k]+(-p0[k]+p2[k])*u+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*u2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*u3))); } }
+  return out; }
+const segPts=(L,i)=>[[L.stops[i][0],L.stops[i][1]],...((L.bends&&L.bends[i])||[]),[L.stops[i+1][0],L.stops[i+1][1]]];
+const segRender=(L,i)=>{ const P=segPts(L,i); return !L.angled&&P.length>2?catmull(P):P; };
+const hasBends=L=>!!(L.bends&&L.bends.some(b=>b.length));
+function linePath(L){ if (L.path&&!hasBends(L)) return L.path; const out=[];
+  for (let i=0;i<L.stops.length-1;i++) out.push(...segRender(L,i).slice(i?1:0)); return out; }
+function ensureBends(L){ L.bends=Array.from({length:L.stops.length-1},(_,i)=>(L.bends&&L.bends[i])||[]); }
+const b64e=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const b64d=t=>JSON.parse(decodeURIComponent(escape(atob(t.replace(/-/g,"+").replace(/_/g,"/")))));
+function lineX(L){ const x={}; if (L.ext){ x.r=L.ext; x.sid=L.sid; } if (hasBends(L)) x.b=L.bends.map(b=>b.map(r5));
+  if (L.stops.some(q=>q[3]&&q[3].length)) x.e=L.stops.map(q=>(q[3]||[]).map(r5));
+  if (L.stops.some(q=>q[4]&&q[4].length)) x.p=L.stops.map(q=>(q[4]||[]).map(pl=>pl.map(r5)));
+  if (L.angled) x.a=1; return Object.keys(x).length?b64e(x):""; }
+const encLine=L=>{ const x=lineX(L); return [L.name,L.color,L.stops.map(([x,y,n])=>`${x.toFixed(5)},${y.toFixed(5)},${n}`).join(";"),L.hidden?"h":""].concat(L.preset||x?[L.preset||""]:[]).concat(x?[x]:[]).join("~"); };
+function parseLine(s){ const [name,color,stops,h,pre,xs]=s.split("~"); if (!stops||!/^#[0-9a-f]{6}$/i.test(color)) return null;
   const S=stops.split(";").map(t=>{ const [x,y,...n]=t.split(","); return [+x,+y,n.join(" ")||"Station"]; }).filter(([x,y])=>Number.isFinite(x)&&Number.isFinite(y));
-  return S.length>1?{name:name||"New line",color,stops:S,...(h==="h"?{hidden:true}:{}),...(pre==="ibx"?{preset:"ibx",path:IBX.path}:{})}:null; }
+  if (S.length<2) return null;
+  const L={name:name||"New line",color,stops:S,...(h==="h"?{hidden:true}:{}),...(pre==="ibx"?{preset:"ibx",path:IBX.path}:{})};
+  if (xs) try{ const x=b64d(xs), ok=a=>Array.isArray(a)&&a.length===S.length, pt=q=>Array.isArray(q)&&q.length===2&&q.every(Number.isFinite);
+    if (typeof x.r==="string"&&x.r){ L.ext=x.r.slice(0,8); L.sid=String(x.sid||""); }
+    if (Array.isArray(x.b)&&x.b.length===S.length-1) L.bends=x.b.map(b=>Array.isArray(b)?b.filter(pt):[]);
+    if (ok(x.e)) x.e.forEach((a,i)=>{ const v=(Array.isArray(a)?a:[]).filter(pt); if (v.length) S[i][3]=v; });
+    if (ok(x.p)) x.p.forEach((a,i)=>{ const v=(Array.isArray(a)?a:[]).filter(q=>Array.isArray(q)&&q.length===2&&q.every(pt)); if (v.length) S[i][4]=v; });
+    if (x.a) L.angled=true; }catch(_){}
+  return L; }
 function drawPLines(cursor){
   if (!map||!map.getSource("plines")) return; const f=[];
-  st.lines.forEach((L,li)=>{ if (L.hidden) return; f.push({type:"Feature",properties:{c:L.color,draft:false},geometry:{type:"LineString",coordinates:L.path||L.stops.map(s=>[s[0],s[1]])}});
-    L.stops.forEach((s,si)=>f.push({type:"Feature",properties:{c:L.color,n:s[2],id:`p${li}.${si}`,draft:false},geometry:{type:"Point",coordinates:[s[0],s[1]]}})); });
-  if (st.draft){ const c=PL_COLORS[st.lines.length%PL_COLORS.length], pts=st.draft.map(s=>[s[0],s[1]]).concat(cursor&&st.draft.length?[cursor]:[]);
+  st.lines.forEach((L,li)=>{ if (L.hidden) return; f.push({type:"Feature",properties:{c:L.color,draft:false},geometry:{type:"LineString",coordinates:linePath(L)}});
+    L.stops.forEach((s,si)=>{ (s[4]||[]).forEach(q=>f.push({type:"Feature",properties:{c:L.color,t:"plat",draft:false},geometry:{type:"LineString",coordinates:q}}));
+      (s[3]||[]).forEach(q=>f.push({type:"Feature",properties:{c:L.color,t:"ent",draft:false},geometry:{type:"Point",coordinates:q}}));
+      if (si>=plAnchor(L)) f.push({type:"Feature",properties:{c:L.color,n:s[2],id:`p${li}.${si}`,draft:false},geometry:{type:"Point",coordinates:[s[0],s[1]]}}); }); });
+  if (st.draft){ const c=st.draftExt?st.draftExt.color:PL_COLORS[st.lines.length%PL_COLORS.length], pts=st.draft.map(s=>[s[0],s[1]]).concat(cursor&&st.draft.length?[cursor]:[]);
     if (pts.length>1) f.push({type:"Feature",properties:{c,draft:true},geometry:{type:"LineString",coordinates:pts}});
     st.draft.forEach(s=>f.push({type:"Feature",properties:{c,n:s[2],draft:true},geometry:{type:"Point",coordinates:[s[0],s[1]]}})); }
-  map.getSource("plines").setData({type:"FeatureCollection",features:f}); renderPLines(); }
+  map.getSource("plines").setData({type:"FeatureCollection",features:f}); renderPLines(); if (st.ple) drawPLEdit(); }
 function addLine(L){ st.lines.push(L); drawPLines(); writeHash(); const b=L.stops.reduce((q,[x,y])=>[Math.min(q[0],x),Math.min(q[1],y),Math.max(q[2],x),Math.max(q[3],y)],[180,90,-180,-90]);
   map.fitBounds([[b[0],b[1]],[b[2],b[3]]],{padding:80,duration:600,maxZoom:15}); }
-function finishPLine(){ const d=st.draft||[]; if (d.length<2){ toast("A line needs at least two stations."); return; }
-  const L={name:`New line ${st.lines.length+1}`,color:PL_COLORS[st.lines.length%PL_COLORS.length],stops:d}; st.draft=null; setMode("view"); addLine(L);
-  toast(`${L.name} added with ${d.length} stations. Click a station for walksheds; rename it under Map layers.`); }
+function finishPLine(){ const d=st.draft||[], X=st.draftExt; if (d.length<2){ toast(X?"Add at least one new station.":"A line needs at least two stations."); return; }
+  const nx=X?st.lines.filter(L=>L.ext===X.r).length:0;
+  const L=X?{name:`${X.r} extension${nx?" "+(nx+1):""}`,color:X.color,stops:d,ext:X.r,sid:X.sid}:{name:`New line ${st.lines.length+1}`,color:PL_COLORS[st.lines.length%PL_COLORS.length],stops:d};
+  st.draft=null; setMode("view"); addLine(L);
+  toast(`${L.name} added with ${d.length-plAnchor(L)} ${X?"new ":""}stations. Click a station for walksheds. ✎ under Map layers bends the line and adds entrances and platforms.`); }
+function pickExt(r){ const sid=st.draftPick, s=st.T&&st.T.byId.get(sid); st.draftPick=null; st.draftExt=r&&s?{r,sid,color:PL_LITE(MTA[r]||"#808183")}:null;
+  if (st.draftExt&&st.draft&&st.draft.length) st.draft[0]=[+s.lng.toFixed(6),+s.lat.toFixed(6),s.name.replace(/[~;,]/g," ")]; setMode("pline"); drawPLines(); }
+function extChoice(){ const s=st.draftPick&&st.T&&st.T.byId.get(st.draftPick); if (!s) return "";
+  return ` <span class="cliphint">Starts at <b>${esc(s.name)}</b>. Continue an existing line? ${s.routes.map(r=>`<button class="extb" data-ext="${esc(r)}" title="Continue the ${esc(r)} from this station: the new part is dashed in a lighter ${esc(r)} color" aria-label="Continue the ${esc(r)}">${bullet(r)}</button>`).join("")} <button data-extno>No, a new line</button></span>`; }
+const PLE_TOOLS=[["shape","Shape"],["station","＋ Station"],["ent","＋ Entrance"],["plat","＋ Platform"]];
+const PLE_TIPS={shape:"Drag a station to move it. Drag the small dots on the line to bend it. Right-click a station, bend, entrance or platform end to remove it.",
+  station:"Click on the line to insert a station, or past either end to extend the line.",ent:"Click to place an entrance. It belongs to the nearest station on this line.",plat:"Click both ends of a platform. It belongs to the nearest station."};
+function plEditBar(){ const E=st.ple, L=st.lines[E.li];
+  return `<span>Editing <b>${esc(L.name)}</b>. ${PLE_TIPS[E.tool]}</span> ${PLE_TOOLS.map(([k,t])=>`<button data-plt="${k}" class="${E.tool===k?"on":""}">${t}</button>`).join("")}${L.path&&!hasBends(L)?"":`<button data-plcurve class="${L.angled?"":"on"}" title="Draw bends as smooth curves instead of corners">Curved</button>`}<button data-pldone>Done</button>`; }
+function plEdit(li){ const L=st.lines[li]; if (!L) return; if (popup) popup.remove(); delete L.hidden;
+  st.ple={li,tool:"shape",p0:null,hist:[]}; setMode("pledit"); drawPLines(); }
+const ptF=(c,props)=>({type:"Feature",properties:props,geometry:{type:"Point",coordinates:c}});
+function drawPLEdit(cur){ if (!map||!map.getSource("pledit")) return; const E=st.ple, f=[];
+  if (E&&st.lines[E.li]){ const L=st.lines[E.li], c=L.color, a=plAnchor(L);
+    L.stops.forEach((s,i)=>{ (s[3]||[]).forEach((q,j)=>f.push(ptF(q,{k:"e",i,j,c}))); (s[4]||[]).forEach((pl,j)=>pl.forEach((q,z)=>f.push(ptF(q,{k:"pe",i,j,z,c})))); });
+    if (!(L.path&&!hasBends(L))) for (let i=0;i<L.stops.length-1;i++){ const P=segPts(L,i), cv=P.length>2&&!L.angled, R=cv?catmull(P):P;
+      ((L.bends&&L.bends[i])||[]).forEach((b,j)=>f.push(ptF(b,{k:"b",i,j,c})));
+      for (let j=0;j<P.length-1;j++) f.push(ptF(cv?R[j*10+5]:[(P[j][0]+P[j+1][0])/2,(P[j][1]+P[j+1][1])/2],{k:"m",i,j,c})); }
+    L.stops.forEach((s,i)=>{ if (i>=a) f.push(ptF([s[0],s[1]],{k:"s",i,c})); });
+    if (E.p0&&cur) f.push({type:"Feature",properties:{c},geometry:{type:"LineString",coordinates:[E.p0,cur]}}); }
+  map.getSource("pledit").setData({type:"FeatureCollection",features:f}); }
+function pleHit(pt){ if (!map.getLayer("ple-pt")) return null; const f=map.queryRenderedFeatures([[pt.x-7,pt.y-7],[pt.x+7,pt.y+7]],{layers:["ple-pt"]}).map(x=>x.properties);
+  return f.find(x=>x.k!=="m")||f[0]||null; }
+function plSave(){ const E=st.ple; E.hist.push(JSON.stringify(st.lines[E.li])); if (E.hist.length>60) E.hist.shift(); }
+function plRefresh(){ drawPLines(); writeHash(); }
+function plUndo(){ const E=st.ple; if (!E.hist.length) return toast("Nothing to undo"); st.lines[E.li]=JSON.parse(E.hist.pop()); E.p0=null; plRefresh(); setMode("pledit"); }
+function pleSet(h,c){ const L=st.lines[st.ple.li];
+  if (h.k==="s"){ L.stops[h.i][0]=c[0]; L.stops[h.i][1]=c[1]; }
+  else if (h.k==="b") L.bends[h.i][h.j]=c;
+  else if (h.k==="e") L.stops[h.i][3][h.j]=c;
+  else if (h.k==="pe") L.stops[h.i][4][h.j][h.z]=c; }
+function pleRemove(h){ const E=st.ple, L=st.lines[E.li], a=plAnchor(L); if (h.k==="m") return; plSave();
+  if (h.k==="b") L.bends[h.i].splice(h.j,1);
+  else if (h.k==="e") L.stops[h.i][3].splice(h.j,1);
+  else if (h.k==="pe") L.stops[h.i][4].splice(h.j,1);
+  else if (h.k==="s"){ if (L.stops.length-a<2||L.stops.length<3){ E.hist.pop(); return toast(a?"An extension needs at least one new station.":"A line needs at least two stations."); }
+    ensureBends(L); const i=h.i, B=L.bends; if (i===0) B.splice(0,1); else if (i===L.stops.length-1) B.splice(i-1,1); else B.splice(i-1,2,[...B[i-1],...B[i]]); L.stops.splice(i,1); }
+  plRefresh(); }
+function pxSegDist(p,a,b){ const dx=b.x-a.x, dy=b.y-a.y, l=dx*dx+dy*dy, t=l?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l)):0; return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy); }
+function pleClick(e,p){ const E=st.ple, L=st.lines[E.li], a=plAnchor(L); if (E.justDragged){ E.justDragged=false; return; }
+  const h=pleHit(e.point); if (h&&h.k!=="m") return;
+  const c=[+p[0].toFixed(6),+p[1].toFixed(6)], near=q=>{ let bi=a, bd=Infinity; L.stops.forEach((s,i)=>{ if (i<a) return; const d=distM([s[0],s[1]],q); if (d<bd){ bd=d; bi=i; } }); return bi; };
+  if (E.tool==="ent"){ plSave(); const s=L.stops[near(c)]; (s[3]=s[3]||[]).push(c); return plRefresh(); }
+  if (E.tool==="plat"){ if (!E.p0){ E.p0=c; return drawPLEdit(c); } plSave(); const s=L.stops[near([(E.p0[0]+c[0])/2,(E.p0[1]+c[1])/2])]; (s[4]=s[4]||[]).push([E.p0,c]); E.p0=null; return plRefresh(); }
+  if (E.tool!=="station") return;
+  plSave(); ensureBends(L); const sn=snap(e.point), q=sn?[+sn.c[0].toFixed(6),+sn.c[1].toFixed(6)]:c, ns=[q[0],q[1],sn?sn.label.replace(/^an entrance to /,"").replace(/[~;,]/g," "):`Station ${Math.max(L.stops.length-a,...L.stops.map(q=>+((/^Station (\d+)$/.exec(q[2])||[])[1]||0)))+1}`];
+  let best=null; for (let i=a?0:0;i<L.stops.length-1;i++){ const R=segRender(L,i).map(x=>map.project(x)); for (let k=0;k<R.length-1;k++){ const d=pxSegDist(e.point,R[k],R[k+1]); if (!best||d<best.d) best={d,i,k}; } }
+  if (best&&best.d<14){ const {i,k}=best, P=segPts(L,i), sp=P.length>2&&!L.angled?Math.floor(k/10):k, B=L.bends[i]; L.stops.splice(i+1,0,ns); L.bends.splice(i,1,B.slice(0,sp),B.slice(sp)); }
+  else { const f=map.project([L.stops[a][0],L.stops[a][1]]), l=map.project([L.stops[L.stops.length-1][0],L.stops[L.stops.length-1][1]]);
+    if (!a&&Math.hypot(f.x-e.point.x,f.y-e.point.y)<Math.hypot(l.x-e.point.x,l.y-e.point.y)){ L.stops.unshift(ns); L.bends.unshift([]); } else { L.stops.push(ns); L.bends.push([]); } }
+  plRefresh(); }
+const PLE_TIP={s:"Drag to move this station. Right-click removes it.",b:"Drag to move this bend. Double-click or right-click removes it.",m:"Drag to bend the line here.",e:"Drag to move this entrance. Right-click removes it.",pe:"Drag to move this platform end. Right-click removes the platform."};
+function pleMove(e,p){ const E=st.ple; if (!E) return;
+  if (E.drag){ const h=E.drag.h, c=[+p[0].toFixed(6),+p[1].toFixed(6)], L=st.lines[E.li];
+    if (h.k==="m"){ ensureBends(L); L.bends[h.i].splice(h.j,0,c); E.drag.h={k:"b",i:h.i,j:h.j}; } else pleSet(h,c);
+    E.drag.moved=true; $("#maptip").hidden=true; return drawPLines(); }
+  const h=pleHit(e.point), dr=h&&(h.k!=="m"||E.tool==="shape");
+  map.getCanvas().style.cursor=dr?"move":E.tool==="shape"?"":"crosshair";
+  if (E.tool==="plat"&&E.p0) drawPLEdit(p);
+  const t=dr?PLE_TIP[h.k]:E.tool==="station"?"Click on the line to insert a station, or past an end to extend it":E.tool==="ent"?"Click to place an entrance":E.tool==="plat"?(E.p0?"Click the other end of the platform":"Click one end of the platform"):"";
+  if (t) tipAt(e.point,esc(t)); else $("#maptip").hidden=true; }
 function removeLine(li){ const L=st.lines[li]; st.lines.splice(li,1); if (popup) popup.remove(); drawPLines(); writeHash();
   toast(`${L.name} removed.`,"Undo",()=>{ st.lines.splice(li,0,L); drawPLines(); writeHash(); }); }
 function renderPLines(){ const el=$("#plines"); if (!el) return;
-  el.innerHTML=st.lines.map((L,li)=>`<div class="plrow" data-li="${li}"><input type="checkbox" data-plshow${L.hidden?"":" checked"} aria-label="Show ${esc(L.name)}"><label class="plc" style="background:${L.color}" title="Line color"><input type="color" data-plcolor value="${L.color}" aria-label="Line color"></label><input class="pln" data-plname value="${esc(L.name)}" aria-label="Line name"><small title="${L.stops.length} stations">${L.stops.length}</small><button data-plzoom title="Zoom to this line" aria-label="Zoom to line">⌖</button><button data-pldel title="Remove this line" aria-label="Remove line">✕</button></div>`).join("")+
+  el.innerHTML=st.lines.map((L,li)=>`<div class="plrow" data-li="${li}"><input type="checkbox" data-plshow${L.hidden?"":" checked"} aria-label="Show ${esc(L.name)}"><label class="plc" style="background:${L.color}" title="Line color"><input type="color" data-plcolor value="${L.color}" aria-label="Line color"></label><input class="pln" data-plname value="${esc(L.name)}" aria-label="Line name"><small title="${L.stops.length-plAnchor(L)} ${L.ext?"new ":""}stations">${L.stops.length-plAnchor(L)}</small><button data-pledit="${li}" title="Edit: move stations, bend the line, add entrances and platforms" aria-label="Edit line">✎</button><button data-plzoom title="Zoom to this line" aria-label="Zoom to line">⌖</button><button data-pldel title="Remove this line" aria-label="Remove line">✕</button></div>`).join("")+
     `<div class="plbtns"><button class="mini${st.mode==="pline"?" on":""}" data-plnew>＋ New line</button>${st.lines.some(L=>L.name===IBX.name)?"":`<button class="mini" data-plibx title="${esc(IBX.note)}">Add Interborough Express</button>`}</div>`; }
 function wirePLines(){ const el=$("#plines"); if (!el) return;
   el.addEventListener("click",e=>{ const b=e.target.closest("button"); if (!b) return; const r=b.closest("[data-li]"), li=r?+r.dataset.li:null;
-    if (b.matches("[data-plnew]")){ if (st.mode==="pline") return finishPLine(); setMode("pline"); renderPLines(); }
+    if (b.matches("[data-plnew]")){ if (st.mode==="pline") return finishPLine(); st.draftExt=null; st.draftPick=null; setMode("pline"); renderPLines(); }
     else if (b.matches("[data-plibx]")){ addLine({...IBX,stops:IBX.stops.map(s=>[...s])}); toast("Interborough Express added along the existing freight tracks.",null,null); }
     else if (b.matches("[data-plzoom]")){ const L=st.lines[li]; const bx=L.stops.reduce((q,[x,y])=>[Math.min(q[0],x),Math.min(q[1],y),Math.max(q[2],x),Math.max(q[3],y)],[180,90,-180,-90]); map.fitBounds([[bx[0],bx[1]],[bx[2],bx[3]]],{padding:80,duration:600,maxZoom:15}); }
-    else if (b.matches("[data-pldel]")) removeLine(li); });
+    else if (b.matches("[data-pldel]")){ if (st.ple&&st.ple.li===li) setMode("view"); removeLine(li); } });
+  document.addEventListener("click",e=>{ const x=e.target.closest("[data-ext]"); if (x) return pickExt(x.dataset.ext); if (e.target.closest("[data-extno]")) return pickExt(null);
+    const pe=e.target.closest("[data-pledit]"); if (pe) plEdit(+pe.dataset.pledit); });
   el.addEventListener("change",e=>{ const r=e.target.closest("[data-li]"); if (!r) return; const L=st.lines[+r.dataset.li];
     if (e.target.matches("[data-plshow]")) L.hidden=!e.target.checked||undefined;
     else if (e.target.matches("[data-plcolor]")) L.color=e.target.value;
     else if (e.target.matches("[data-plname]")) L.name=e.target.value.replace(/[~;,]/g," ").trim()||"New line";
     if (!L.hidden) delete L.hidden; drawPLines(); writeHash(); }); }
-function plStopPopup(id){ const q=pStop(id); if (!q) return; const L=q.line;
+function plStopPopup(id){ const q=pStop(id); if (!q) return; const L=q.line, a=plAnchor(L), ne=(L.stops[q.si][3]||[]).length;
   openPopup([q.lng,q.lat],`<div class="stpop"><h3>${esc(q.name)} <span class="pp" style="background:${L.color}">${esc(L.name)}</span></h3>
-    <div class="stmeta">Proposed station ${q.si+1} of ${L.stops.length}. Measured from the station point.</div>
-    ${walkBox({ent:false,fromRow:false,go:`<button class="wgo" data-wgo="${id}">Select around this station</button>`}).replace('</div>\n    <p class="phint">',`<div class="wrow wlines"><span class="wl">Every station on</span><div class="wlb"><button class="wline" data-wline="#${q.li}" title="Select the same distance around every station on this line">${esc(L.name)}</button></div></div><div class="wrow wlines"><span class="wl">Newly served</span><div class="wlb"><button class="wline" data-wline="#${q.li}" data-wnew title="Every station on this line, minus lots already within the same distance of an existing subway entrance">Not near the subway now</button></div></div></div>\n    <p class="phint">`)}</div>`); }
+    <div class="stmeta">Proposed station ${q.si+1-a} of ${L.stops.length-a}${L.ext?` on an extension of the ${esc(L.ext)}`:""}. ${ne?`${ne} proposed entrance${ne>1?"s":""}.`:"Measured from the station point."} <button class="link" data-pledit="${q.li}">Edit line</button></div>
+    ${walkBox({ent:ne>0,fromRow:ne?undefined:false,go:`<button class="wgo" data-wgo="${id}">Select around this station</button>`}).replace('</div>\n    <p class="phint">',`<div class="wrow wlines"><span class="wl">Every station on</span><div class="wlb"><button class="wline" data-wline="#${q.li}" title="Select the same distance around every station on this line">${esc(L.name)}</button></div></div><div class="wrow wlines"><span class="wl">Newly served</span><div class="wlb"><button class="wline" data-wline="#${q.li}" data-wnew title="Every station on this line, minus lots already within the same distance of an existing subway entrance">Not near the subway now</button></div></div></div>\n    <p class="phint">`)}</div>`); }
 function plineSel(li, m, onlyNew){
   const L=st.lines[li]; if (!L) return null;
-  const parts=L.stops.map(s=>({type:"radius",c:[s[0],s[1]],m,label:`Within ${miles(m)} of ${s[2]} (proposed)`,clip:st.clip}));
-  const g={type:"group",parts,name:`${miles(m)} around ${L.name} (${L.stops.length} proposed stations)`};
+  const S=L.stops.slice(plAnchor(L)), parts=S.map(s=>({type:"radius",c:[s[0],s[1]],m,label:`Within ${miles(m)} of ${s[2]} (proposed)`,clip:st.clip}));
+  const g={type:"group",parts,name:`${miles(m)} around ${L.name} (${S.length} proposed stations)`};
   if (!onlyNew) return g; if (!st.T) return null;
   const reach=2*m+700, near=st.T.stations.filter(s=>L.stops.some(([x,y])=>((s.lng-x)*mlng(y))**2+((s.lat-y)*MLAT)**2<reach*reach));
   g.minus=near.map(s=>({type:"walk",sid:s.id,m,clip:st.clip})); g.name=`Newly served by ${L.name}: ${miles(m)}`; if (!g.minus.length) delete g.minus; return g; }
@@ -2184,7 +2403,9 @@ function entrancePopup(k, lngLat){
     ${walkBox({ent:true,fromRow:false,go:`<button class="wgo" data-went="${k}">From this entrance</button><button class="wgo sec" data-wgo="${esc(e.sid)}" data-wfrom="ent">From all its entrances</button>`})}</div>`);
 }
 function stationSel(sid, m, from){
-  if (sid[0]==="p"){ const q=pStop(sid); return q?{type:"radius",c:[q.lng,q.lat],m,label:`Within ${miles(m)} of ${q.name} (proposed, ${q.line.name})`,clip:st.clip}:null; }
+  if (sid[0]==="p"){ const q=pStop(sid); if (!q) return null; const E=q.line.stops[q.si][3]||[], lb=`Within ${miles(m)} of an entrance to ${q.name} (proposed, ${q.line.name})`;
+    if (from==="ent"&&E.length) return E.length===1?{type:"radius",c:[E[0][0],E[0][1]],m,label:lb,clip:st.clip}:{type:"group",parts:E.map(c=>({type:"radius",c:[c[0],c[1]],m,label:lb,clip:st.clip})),name:`${miles(m)} around the entrances to ${q.name} (proposed)`};
+    return {type:"radius",c:[q.lng,q.lat],m,label:`Within ${miles(m)} of ${q.name} (proposed, ${q.line.name})`,clip:st.clip}; }
   const x=st.T.byId.get(sid); if (!x) return null;
   if (from==="ent") return {type:"walk",sid,m,clip:st.clip};
   const nm=sid[0]==="o"?x.name:`${x.name} station`;
@@ -2241,9 +2462,13 @@ function setMode(m){
     +(m==="measure"?` <button data-mk="line" class="${meas.kind==="line"?"on":""}">Distance</button><button data-mk="area" class="${meas.kind==="area"?"on":""}">Area</button><button data-mdone>Done</button><button data-mclear>Clear</button> <b id="measOut">${measText()}</b>`:"")
     +(m==="radius"||m==="poly"?` <span class="cliphint">Lot inclusion: <b>${CLIP_NAME[st.clip]}</b> (change with ▾)</span>`:"")
     +(st.addTo!=null&&st.sels[st.addTo]?` <span class="cliphint">Adding to <b>${esc(groupName(st.sels[st.addTo].sel))}</b>. <button data-doneadd>Done</button></span>`:""):"")+kh+th;
-  map.getCanvas().style.cursor=m==="poly"||m==="radius"||m==="measure"||m==="pline"?"crosshair":"";
-  if (m==="poly"||m==="measure"||m==="pline") map.doubleClickZoom.disable(); else map.doubleClickZoom.enable();
-  if (m!=="pline"&&st.draft){ st.draft=null; drawPLines(); }
+  if (m==="pline"&&st.draftExt){ const sp=h.querySelector("span"); if (sp) sp.textContent=`Continuing the ${st.draftExt.r} from ${st.T.byId.get(st.draftExt.sid).name}: click each new station in order (clicks snap to existing stations). Double-click or Enter to finish, Backspace removes the last station, Esc cancels.`; }
+  if (m==="pline"&&st.draftPick) h.insertAdjacentHTML("beforeend",extChoice());
+  if (m==="pledit"&&st.ple){ h.hidden=false; h.innerHTML=plEditBar(); }
+  map.getCanvas().style.cursor=m==="poly"||m==="radius"||m==="measure"||m==="pline"||(m==="pledit"&&st.ple&&st.ple.tool!=="shape")?"crosshair":"";
+  if (m==="poly"||m==="measure"||m==="pline"||m==="pledit") map.doubleClickZoom.disable(); else map.doubleClickZoom.enable();
+  if (m!=="pline"){ st.draftExt=null; st.draftPick=null; if (st.draft){ st.draft=null; drawPLines(); } }
+  if (m!=="pledit"&&st.ple){ st.ple=null; drawPLEdit(); }
   clearHover(); $("#maptip").hidden=true; applyMapOpts();
 }
 
@@ -2285,9 +2510,9 @@ function fitPopup(p){ if (!p||!p.isOpen()) return; const r=p.getElement().getBou
   if (dx||dy) map.panBy([dx,dy],{duration:250}); }
 function snap(pt){
   if (!st.T) return null; let best=null, bd=14*14;
-  const test=(lng,lat,label)=>{ const p=map.project([lng,lat]), d=(p.x-pt.x)**2+(p.y-pt.y)**2; if(d<bd){bd=d;best={c:[lng,lat],label};} };
-  if (st.map.sub.entrances && map.getZoom()>=14) st.T.entrances.forEach(e=>test(e.lng,e.lat,`an entrance to ${st.T.byId.get(e.sid).name}`));
-  if (st.map.sub.stations) st.T.stations.forEach(s=>test(s.lng,s.lat,s.name));
+  const test=(lng,lat,label,sid)=>{ const p=map.project([lng,lat]), d=(p.x-pt.x)**2+(p.y-pt.y)**2; if(d<bd){bd=d;best={c:[lng,lat],label,sid};} };
+  if (st.map.sub.entrances && map.getZoom()>=14) st.T.entrances.forEach(e=>test(e.lng,e.lat,`an entrance to ${st.T.byId.get(e.sid).name}`,e.sid));
+  if (st.map.sub.stations) st.T.stations.forEach(s=>test(s.lng,s.lat,s.name,s.id));
   if (st.map.sub.stations && st.map.sub.rail) st.T.other.forEach(s=>test(s.lng,s.lat,`${s.name} (${netLabel(s)})`));
   return best;
 }
@@ -2295,7 +2520,12 @@ function wireMap(){
   map.on("mousemove",e=>{ lastEv=e; if(rafQ) return; rafQ=true; requestAnimationFrame(()=>{ rafQ=false; onMove(lastEv); }); });
   map.on("mouseout",()=>{ $("#maptip").hidden=true; clearHover(); });
   map.on("click",onClick);
+  map.on("mousedown",e=>{ const E=st.ple; if (st.mode!=="pledit"||!E||e.originalEvent.button!==0) return; const h=pleHit(e.point); if (!h||(h.k==="m"&&E.tool!=="shape")) return;
+    e.preventDefault(); map.dragPan.disable(); plSave(); E.drag={h,moved:false}; });
+  map.on("mouseup",()=>{ const E=st.ple; if (!E||!E.drag) return; map.dragPan.enable(); if (E.drag.moved){ E.justDragged=true; setTimeout(()=>{ if (st.ple) st.ple.justDragged=false; },0); writeHash(); } else E.hist.pop(); E.drag=null; });
+  map.on("contextmenu",e=>{ if (st.mode!=="pledit"||!st.ple) return; const h=pleHit(e.point); if (h&&h.k!=="m"){ e.preventDefault(); pleRemove(h); } });
   map.on("dblclick",e=>{ if(st.mode==="pline"){ e.preventDefault(); return finishPLine(); }
+    if (st.mode==="pledit"){ e.preventDefault(); const h=pleHit(e.point); if (h&&h.k==="b") pleRemove(h); return; }
     if(st.mode==="poly"){ e.preventDefault(); finishPoly(clickHow(e.originalEvent)); }
     else if (st.mode==="measure"){ e.preventDefault(); while (meas.pts.length>1&&geoDist(meas.pts[meas.pts.length-1],meas.pts[meas.pts.length-2])<0.5) meas.pts.pop(); meas.done=true; drawMeas(); } });
 }
@@ -2320,8 +2550,9 @@ function lineTip(point){
 function onMove(e){
   const p=[e.lngLat.lng,e.lngLat.lat];
   if (st.mode==="measure"){ $("#maptip").hidden=true; if (meas.pts.length&&!meas.done) drawMeas(p); return; }
-  if (st.mode==="pline"){ const sn=snap(e.point), n=(st.draft||[]).length; drawPLines(sn?sn.c:p);
-    tipAt(e.point,`${sn?`Snap to <b>${esc(sn.label)}</b><br>`:""}Click to add station ${n+1}${n>1?"; double-click or Enter to finish":""}`); return; }
+  if (st.mode==="pledit") return pleMove(e,p);
+  if (st.mode==="pline"){ const sn=snap(e.point), n=(st.draft||[]).length-(st.draftExt?1:0); drawPLines(sn?sn.c:p);
+    tipAt(e.point,`${sn?`Snap to <b>${esc(sn.label)}</b><br>`:""}Click to add ${st.draftExt?"new ":""}station ${n+1}${n>(st.draftExt?0:1)?"; double-click or Enter to finish":""}`); return; }
   { const pf=map.getLayer("pl-st")?map.queryRenderedFeatures([[e.point.x-6,e.point.y-6],[e.point.x+6,e.point.y+6]],{layers:["pl-st"]}):[];
     if (pf.length&&st.mode!=="poly"&&st.mode!=="radius"){ const q=pStop(pf[0].properties.id); map.getCanvas().style.cursor="pointer"; clearHover(); tipAt(e.point,`<b>${esc(q.name)}</b> <span class="pp" style="background:${q.line.color}">${esc(q.line.name)}</span><br>Proposed station. Click for walksheds`); return; } }
   if (st.mode==="poly"){ if(!drawPts.length) return; map.getSource("draw").setData(drawFC(p));
@@ -2436,9 +2667,14 @@ function mergeInto(sel){
 function onClick(e){
   const p=[e.lngLat.lng,e.lngLat.lat];
   if (st.mode==="measure"){ if (meas.done){ meas.pts=[]; meas.done=false; } meas.pts.push(p); return drawMeas(); }
+  if (st.mode==="pledit") return pleClick(e,p);
   if (st.mode==="pline"){ const sn=snap(e.point), d=st.draft||(st.draft=[]), q=sn?sn.c:p;
     if (d.length&&Math.hypot(...(([a,b])=>[a.x-b.x,a.y-b.y])([map.project(d[d.length-1]),e.point]))<6) return;
-    d.push([+q[0].toFixed(6),+q[1].toFixed(6),sn?sn.label.replace(/^an entrance to /,"").replace(/[~;,]/g," "):`Station ${d.length+1}`]); return drawPLines(); }
+    const ss=!d.length&&sn&&sn.sid&&st.T.byId.get(sn.sid);
+    d.push([+q[0].toFixed(6),+q[1].toFixed(6),sn?sn.label.replace(/^an entrance to /,"").replace(/[~;,]/g," "):`Station ${d.length+1}`]);
+    if (d.length===1&&ss&&ss.routes&&ss.routes.length&&/^[^po]/.test(ss.id)){ st.draftPick=ss.id; setMode("pline"); }
+    else if (st.draftPick){ st.draftPick=null; setMode("pline"); }
+    return drawPLines(); }
   const oe=e.originalEvent||{};
   const how=clickHow(oe);
   if (how==="out"&&st.sels.length&&st.mode!=="poly"&&st.mode!=="radius"&&map.getZoom()>=lotZ()){ const f=map.queryRenderedFeatures(e.point,{layers:["lots"]}); if (f.length) return toggleExclude(Math.round(st.P.bbl[f[0].id])); }
@@ -2501,7 +2737,8 @@ function select(sel, fit, o={}){
   if (!sel){ if (st.sels.length) toast("Selection cleared.","Undo",undo); st.sels=[]; st.view="all"; }
   else if (o.edit && st.sels.length) st.sels[curIndex()].sel=sel;
   else if (o.add || (o.map && st.addMode)){ st.sels.push({sel,color:st.sels.length?nextColor():SEL_COLORS[0]}); st.view=st.sels.length>1?"all":0; }
-  else { st.sels=[{sel,color:SEL_COLORS[0]}]; st.view=0; }
+  else { const c=st.sels, ps=o.map&&!o.keepPrev&&c.length&&!(c.length===1&&c[0].sel.type==="lots"&&c[0].sel.bbls.length===1)?snapshot():null;
+    st.sels=[{sel,color:SEL_COLORS[0]}]; st.view=0; if (ps) st.prevSel=ps; }
   if (popup && sel) popup.remove(); drawSelection(); renderProfile(); writeHash();
   if (fit && sel) fitTo([sel]);
 }
@@ -2633,8 +2870,9 @@ function wirePanel(){
       let a=Math.atan2(dx,-dy)*180/Math.PI; if(a<0) a+=360; let acc=0;
       for (const [k,p,v,m] of JSON.parse(pie.dataset.seg)){ acc+=p*3.6; if(a<=acc) return showTip(e.clientX,e.clientY,`<b>${esc(k)}</b><br>${p.toFixed(1)}% ${m}<br>${esc(v)}`); }
       return $("#tip").hidden=true; }
+    const tp=e.target.closest("[data-tip]"); if (tp) return showTip(e.clientX,e.clientY,tp.dataset.tip);
     const el=e.target.closest("[data-k]");
-    if (el&&el.dataset.p!=="") return showTip(e.clientX,e.clientY,`<b>${esc(el.dataset.k)}</b><br>${el.dataset.p}% ${el.dataset.m}${el.dataset.v?"<br>"+esc(el.dataset.v):""}`);
+    if (el&&el.dataset.p!=null&&el.dataset.p!=="") return showTip(e.clientX,e.clientY,`<b>${esc(el.dataset.k)}</b><br>${el.dataset.p}% ${el.dataset.m}${el.dataset.v?"<br>"+esc(el.dataset.v):""}`);
     $("#tip").hidden=true; });
   panel.addEventListener("mouseleave",()=>$("#tip").hidden=true);
   panel.addEventListener("click",e=>{
@@ -2655,8 +2893,6 @@ function wirePanel(){
     const u0=e.target.closest("#profile [data-ub0]"); if (u0){ st.opts.ub0=u0.dataset.ub0==="1"; return renderProfile(); }
     const dm=e.target.closest("#profile [data-dqmode]"); if (dm){ setDQ({mode:dm.dataset.dqmode}); return; }
     if (e.target.closest("#profile [data-dqview]")){ const s2=$("#colorBy"); s2.value="dq"; s2.dispatchEvent(new Event("change")); return; }
-    const ob=e.target.closest("#profile [data-onlyboro]"); if (ob){ const v=ob.dataset.onlyboro; st.opts.boroExcl=new Set(v==="all"?[]:Object.keys(BORO).map(Number).filter(b=>b!==+v));
-      $$("#boroFilter input").forEach(x=>{ x.checked=!st.opts.boroExcl.has(+x.dataset.boro); x.closest("label").classList.toggle("off",!x.checked); }); return renderProfile(); }
     const ct=e.target.closest("#profile [data-clipto]"); if (ct) return applyClip(ct.dataset.clipto);
     const pt=e.target.closest("#profile [data-parkto]"); if (pt) return setPark(pt.dataset.parkto);
     const so=e.target.closest("#profile [data-sort]"); if (so){ const [k,m]=so.dataset.sort.split(":"); st.opts.sort[k]=st.opts.sort[k]===m?"std":m; return renderProfile(); }
@@ -2669,6 +2905,7 @@ function wirePanel(){
     const own=e.target.closest("[data-showowner]"); if (own){ st.ownerShown.add(+own.dataset.showowner); return renderProfile(); }    const cb=e.target.closest("[data-copybbl]"); if (cb){ navigator.clipboard&&navigator.clipboard.writeText(cb.dataset.copybbl).then(()=>{ cb.textContent="Copied"; setTimeout(()=>cb.textContent="Copy",1400); }); return; }
     const xl=e.target.closest("[data-exlot]"); if (xl){ toggleExclude(+xl.dataset.exlot); return; }
     const zl=e.target.closest("[data-zlot]"); if (zl) return peekLot(+zl.dataset.zlot);
+    if (e.target.closest("#profile [data-faradj0]")){ st.farAdj.v=0; restyleLots(true); return renderProfile(); }
     const zj=e.target.closest("[data-zjump]"); if (zj){ const c=document.getElementById("zc"+zj.dataset.zjump); if (c) c.scrollIntoView({behavior:"smooth",block:"start"}); return; }
     if (e.target.closest("[data-addpeek]")){ const bbl=st.peek; st.peek=null; setPeekState(null); setMode("lot"); return mergeInto({type:"lots",bbls:[bbl]}); }
     if (e.target.closest("[data-selpeek]")){ const bbl=st.peek; st.peek=null; setMode("lot"); return select({type:"lots",bbls:[bbl]},false); }
@@ -2719,7 +2956,7 @@ function wireOptions(){
   $("#boroFilter").innerHTML=Object.entries(BORO).map(([b,t])=>`<label><input type="checkbox" data-boro="${b}" ${st.opts.boroExcl.has(+b)?"":"checked"}><span>${t}</span></label>`).join("");
   $("#boroFilter").onchange=e=>{ const b=+e.target.dataset.boro; e.target.checked?st.opts.boroExcl.delete(b):st.opts.boroExcl.add(b); e.target.closest("label").classList.toggle("off",!e.target.checked); renderProfile(); };
   for (const id of ["#mapRules","#profRules"]){ const b=$(id); b.addEventListener("click",rulesClick); b.addEventListener("change",rulesInput); b.addEventListener("input",rulesInput);
-    b.addEventListener("keydown",e=>{ if (e.key==="Enter"&&e.target.matches("[data-rv]")){ e.preventDefault(); rulesInput(e); b.querySelector("[data-rok]").click(); } }); }
+    b.addEventListener("keydown",e=>{ if (e.key==="Enter"&&e.target.matches("[data-rv],[data-rv2]")){ e.preventDefault(); rulesInput(e); b.querySelector("[data-rok]").click(); } }); }
   renderRules();
   $("#luFilter").onchange=e=>{ const i=+e.target.dataset.lu; e.target.checked?st.opts.luExcl.delete(i):st.opts.luExcl.add(i);
     e.target.closest("label").classList.toggle("off",!e.target.checked); restyleLots(); renderProfile(); };
@@ -2732,17 +2969,21 @@ function wireOptions(){
   $("#colorBy").onchange=e=>{ st.colorBy=e.target.value; restyleLots(); renderProfile(); writeHash(); };
   $("#swatches").addEventListener("change",e=>{ const t=e.target;
     if (t.matches("[data-col]")){ const v=st.colorBy, i=t.dataset.col, c=t.value; setColors(C=>{ (C.custom[v]=C.custom[v]||{})[i]=c; }); }
+    else if (t.matches("[data-zct]")){ zcT()[t.dataset.zct]=t.checked; restyleLots(true); if (st.sel) renderProfile(); }
     else if (t.id==="palSel"){ const v=st.colorBy; setColors(C=>{ C.scheme[v]=t.value; delete C.custom[v]; }); } });
   $("#swatches").addEventListener("click",e=>{ if ((e.ctrlKey||e.metaKey)&&e.target.closest(".pick")) e.preventDefault(); const r=e.target.closest("[data-resetcol]"); if (r){ e.stopPropagation(); const v=r.dataset.resetcol; setColors(C=>{ delete C.custom[v]; delete C.scheme[v]; }); } },true);
   $("#swatches").onclick=e=>{ if (!e.target.closest("[data-bkedit]")&&e.target.closest("#palSel,.palrow,[data-resetcol]")||(!(e.ctrlKey||e.metaKey)&&e.target.closest(".pick"))) return;
     if (e.target.closest(".bked")&&!e.target.closest("button")) return;
-    const ub=e.target.closest("[data-bkedit],[data-bkdone],[data-ubdel],[data-ubadd],[data-ubreset],[data-ybdel],[data-ybadd],[data-ybreset]");
+    const ub=e.target.closest("[data-bkedit],[data-bkdone],[data-ubdel],[data-ubadd],[data-ubreset],[data-ybdel],[data-ybadd],[data-ybreset],[data-fcdel],[data-fcadd],[data-fcreset]");
     if (ub){ const d=ub.dataset, S=ubStarts();
       if ("bkedit" in d){ st.bkEdit=st.bkEdit===st.colorBy?null:st.colorBy; return renderLegend(); }
       if ("bkdone" in d){ st.bkEdit=null; return renderLegend(); }
       if ("ubreset" in d) return setUbStarts([...UB_STARTS]);
       if ("ubadd" in d){ const x=Math.round(+$("#ubAdd").value); if (!(x>=2&&x<=9999)) return toast("Enter a number of units from 2 to 9,999."); if (S.includes(x)) return toast(`A bucket already starts at ${x}.`); return setUbStarts([...S,x]); }
       if ("ubdel" in d) return setUbStarts(S.filter(x=>x!==+d.ubdel));
+      if ("fcreset" in d) return setFcBr([...FC_BR0]);
+      if ("fcdel" in d) return setFcBr(fcBr().filter(x=>x!==+d.fcdel));
+      if ("fcadd" in d){ const raw=$("#fcAdd").value, x=Math.round(+raw*100)/100; if (raw===""||!(Math.abs(x)<=50)||!x) return toast("Enter FAR left from −50 to 50, other than 0 (0 is always a break)."); if (fcBr().includes(x)) return toast(`A bucket already starts at ${fcNum(x*100)}.`); return setFcBr([...fcBr(),x]); }
       if ("ybreset" in d) return setYbBr([...YB_BR0]);
       if ("ybdel" in d) return setYbBr(ybBr().filter(y=>y!==+d.ybdel));
       if ("ybadd" in d){ const y=Math.round(+$("#ybAdd").value); if (!(y>=1800&&y<=2030)) return toast("Enter a year from 1800 to 2030."); if (ybBr().includes(y)) return toast(`${y} already starts a bucket.`); return setYbBr([...ybBr(),y]); } }
@@ -2756,7 +2997,7 @@ function wireOptions(){
       H.clear(); if (!solo) rest.forEach(k=>grp(k).forEach(x=>H.add(x))); return restyleLots(); }
     const on=H.has(c); cs.forEach(x=>on?H.delete(x):H.add(x)); restyleLots(); };
 
-  $("#swatches").addEventListener("keydown",e=>{ if (e.key==="Enter"&&(e.target.id==="ybAdd"||e.target.id==="ubAdd")){ e.preventDefault(); const b=$(`#swatches [data-${e.target.id==="ybAdd"?"yb":"ub"}add]`); if (b) b.click(); } });
+  $("#swatches").addEventListener("keydown",e=>{ if (e.key==="Enter"&&(e.target.id==="ybAdd"||e.target.id==="ubAdd"||e.target.id==="fcAdd")){ e.preventDefault(); const b=$(`#swatches [data-${e.target.id.slice(0,2)}add]`); if (b) b.click(); } });
   $("#bOn").onchange=e=>{ st.bldg.on=e.target.checked; applyBldg(); renderProfile(); };
   $("#b3d").onchange=e=>{ st.bldg.d3=e.target.checked; if (st.bldg.d3&&!st.bldg.on){ st.bldg.on=true; $("#bOn").checked=true; renderProfile(); } applyBldg(); };
   $("#bColor").onchange=e=>{ st.bldg.color=e.target.value; applyBldg(); };
@@ -2771,6 +3012,10 @@ function wireOptions(){
   $("#lotOn").onchange=e=>{ st.map.colorsOff=!e.target.checked; setFillOpacity(); renderLegend(); };
   const setRange=()=>{ const a=parseFloat($("#rMin").value), b=parseFloat($("#rMax").value); if (Number.isFinite(a)&&Number.isFinite(b)&&b>a){ st.map.range[st.colorBy]=[a,b]; restyleLots(); } };
   $("#rMin").onchange=setRange; $("#rMax").onchange=setRange;
+  let faT=0; const faGo=prof=>{ restyleLots(true); clearTimeout(faT); faT=setTimeout(()=>{ if (st.sel) renderProfile(); },prof?0:250); };
+  $("#faR").oninput=e=>{ st.farAdj.v=Math.round(+e.target.value*10)/10; $("#faVal").textContent=st.farAdj.v?farAdjTxt():"No change"; faGo(false); };
+  $("#faMode").onclick=e=>{ const b=e.target.closest("[data-m]"); if (!b||b.dataset.m===st.farAdj.mode) return; st.farAdj={mode:b.dataset.m,v:0}; faGo(true); };
+  $("#faReset").onclick=()=>{ st.farAdj.v=0; faGo(true); };
   $("#rAuto").onclick=()=>{ if (RANGE_DEFAULT[st.colorBy]) st.map.range[st.colorBy]=[...RANGE_DEFAULT[st.colorBy]]; else delete st.map.range[st.colorBy]; restyleLots(); };
   $("#opacity").oninput=e=>{ st.map.opacity=+e.target.value; $("#opOut").textContent=Math.round(st.map.opacity*100)+"%"; setFillOpacity(); };
   $$("[data-opt]").forEach(cb=>cb.onchange=()=>{ const o=cb.dataset.opt; st.map[o]=cb.checked; $$(`[data-opt="${o}"]`).forEach(x=>x.checked=cb.checked);
@@ -2779,6 +3024,9 @@ function wireOptions(){
   $$("[data-bus]").forEach(cb=>cb.onchange=()=>{ st.map.bus[cb.dataset.bus]=cb.checked; applyMapOpts(); if (cb.checked) loadBus(); });
   $("#ovlChecks").innerHTML=st.overlayFile?OVL.map(([k,t,c])=>`<label><input type="checkbox" data-zon="${k}"> <i class="zk" style="${k==="ed"?`background:${c};border-radius:50%;width:8px;height:8px;margin:0 7px 0 4px`:k==="tz"?`background:linear-gradient(90deg,${Object.values(TZ_COLORS).join(",")})`:`background:${c}55;border:1.5px solid ${c}`}"></i>${t}</label>`).join(""):"";
   $$("[data-zon]").forEach(cb=>cb.onchange=()=>{ st.map.zon[cb.dataset.zon]=cb.checked; if (cb.dataset.zon==="zd") st.map.zdAuto=false; applyMapOpts(); });
+  $$("[data-opt]").forEach(cb=>{ if (cb.dataset.opt in st.map) cb.checked=!!st.map[cb.dataset.opt]; }); $$("[data-sub]").forEach(cb=>cb.checked=!!st.map.sub[cb.dataset.sub]);
+  $$("[data-bus]").forEach(cb=>cb.checked=!!st.map.bus[cb.dataset.bus]); $$("[data-zon]").forEach(cb=>cb.checked=!!st.map.zon[cb.dataset.zon]);
+  $("#opacity").value=st.map.opacity; $("#opOut").textContent=Math.round(st.map.opacity*100)+"%"; if ($("#basemap")) $("#basemap").value=st.map.basemap;
   $("#layerMode").onclick=e=>{ const b=e.target.closest("[data-lm]"); if (b) setLayerMode(b.dataset.lm); };
   const zs=$("#zonStatus"); if (zs) zs.textContent=st.zoningFile?`Source: NYC DCP, ${st.zoningFile.date}${st.overlayFile?`; supporting layers ${st.overlayFile.date}`:""}.`:"";
   $("#rings").onchange=e=>{ st.map.rings=+e.target.value; drawRings(); };
@@ -3156,6 +3404,10 @@ async function boot(){
       if (e.target.closest("[data-mdone]")){ meas.done=true; drawMeas(); return; }
       if (e.target.closest("[data-mclear]")){ meas.pts=[]; meas.done=false; drawMeas(); return; } });
     $("#mapPng").onclick=()=>openExport("map"); wireExport();
+    $("#hint").addEventListener("click",e=>{ const E=st.ple; if (!E) return; const t=e.target.closest("[data-plt]");
+      if (t){ E.tool=t.dataset.plt; E.p0=null; setMode("pledit"); drawPLEdit(); return; }
+      if (e.target.closest("[data-plcurve]")){ plSave(); const L=st.lines[E.li]; L.angled=!L.angled||undefined; if (!L.angled) delete L.angled; plRefresh(); setMode("pledit"); return; }
+      if (e.target.closest("[data-pldone]")) setMode("view"); });
     $("#hint").addEventListener("click",e=>{ if (e.target.closest("[data-doneadd]")){ st.addTo=null; setMode("view"); renderProfile(); } });
 
     const cm=$("#clipMenu"), cb=$("#clipBtn");
@@ -3201,9 +3453,11 @@ async function boot(){
     $("#satBtn").onclick=()=>{ st.map.basemap=st.map.basemap==="sat"?"map":"sat"; applyMapOpts(); };
     $("#basemap").onchange=e=>{ st.map.basemap=e.target.value; applyMapOpts(); };
     addEventListener("keydown",e=>{ if (e.target.matches("input,select,textarea")) return;
+      if (st.mode==="pledit"&&st.ple&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"&&!e.shiftKey){ e.preventDefault(); return plUndo(); }
       if ((e.ctrlKey||e.metaKey) && (e.key.toLowerCase()==="z"||e.key.toLowerCase()==="y")){ e.preventDefault();
         return (e.key.toLowerCase()==="y"||e.shiftKey) ? redo() : undo(); }
-      if (st.mode==="pline"&&(e.key==="Enter"||e.key==="Backspace")){ e.preventDefault(); if (e.key==="Enter") finishPLine(); else if (st.draft&&st.draft.length){ st.draft.pop(); drawPLines(); } return; }
+      if (st.mode==="pline"&&(e.key==="Enter"||e.key==="Backspace")){ e.preventDefault(); if (e.key==="Enter") finishPLine(); else if (st.draft&&st.draft.length){ st.draft.pop(); if (st.draft.length<2&&(st.draftExt||st.draftPick)){ if (!st.draft.length){ st.draftExt=null; st.draftPick=null; } setMode("pline"); } drawPLines(); } return; }
+      if (e.key==="Escape"&&st.mode==="pledit"&&st.ple){ if (st.ple.p0){ st.ple.p0=null; drawPLEdit(); } else setMode("view"); return; }
       if (e.key==="Escape"){ if(st.mode==="poly"||st.mode==="radius"||st.mode==="measure"||st.mode==="pline") setMode("view"); else if(popup) popup.remove(); else if (st.peek!=null) peekLot(null); }
       else if (e.key==="Enter"&&st.mode==="poly") finishPoly(clickHow(e));
       else if (e.key==="Enter"&&st.mode==="measure"){ meas.done=true; drawMeas(); }

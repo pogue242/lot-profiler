@@ -76,6 +76,11 @@
         <span>Lots appear from zoom</span><div class="seg" id="lzSeg"><button data-z="12">12</button><button data-z="13">13</button><button data-z="14">14</button></div>
         <small id="zNow"></small>
       </div>
+      <div id="farAdj" class="faradj" hidden>
+        <div class="fahd"><span>What if maximum FAR changed by</span><b id="faVal">No change</b></div>
+        <input type="range" id="faR" min="-50" max="100" step="5" value="0" aria-label="Change maximum FAR">
+        <div class="farow"><div class="seg" id="faMode"><button data-m="pct" class="on">Percent</button><button data-m="pts">FAR points</button></div><button class="mini" id="faReset" disabled>Reset</button></div>
+      </div>
       <label class="rrow aggrow">Blocks show <select id="blockAgg"></select></label>
       <div id="swatches"></div>
       <div id="rangeBox" hidden>

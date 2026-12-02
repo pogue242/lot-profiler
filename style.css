@@ -511,8 +511,6 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--blue);outline-offset:
 #boroFilter{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px}
 #boroFilter label{display:flex;align-items:center;gap:5px;cursor:pointer}
 #boroFilter label.off{color:#9AA6B2;text-decoration:line-through}
-.borol{font-size:12px;color:var(--ink2);margin:10px 0 0}
-.borol .link{font-size:inherit}
 @media (pointer:coarse){
   .bblchip button,.blk>h2 .xbtn,#back button,#tools #clipBtn,.lgrp a,.link,.linkbtn{min-height:32px;display:inline-flex;align-items:center}
   #tools #clipBtn{min-width:36px;justify-content:center}
@@ -663,6 +661,7 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--blue);outline-offset:
 .rform{display:grid;gap:5px;padding:7px;border:1px solid var(--hair);border-radius:4px;background:#fff}
 .rrow2{display:flex;gap:5px;min-width:0}
 .rrow2 select,.rrow2 input{flex:1 1 0;min-width:0;font-size:12px;padding:2px 4px}
+.rrow2 .rand{flex:none;align-self:center;font-size:12px;color:var(--ink2)}
 .rbtns{justify-content:flex-end}
 .rbtns .mini{flex:none}
 .rquick{color:var(--ink2);line-height:1.5}
@@ -704,6 +703,14 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--blue);outline-offset:
 .pl i{position:absolute;right:0;top:0;bottom:0}.pf i{position:absolute;left:0;top:0;bottom:0}
 .pr .dot{position:absolute;top:50%;transform:translate(50%,-50%)}.pf .dot{transform:translate(-50%,-50%)}
 .pk{font-size:10.5px;color:var(--ink2);text-align:center;white-space:nowrap}
+.pl u,.pf u{position:absolute;top:-1px;bottom:-1px;width:0;border-left:1px dotted var(--hair)}
+.pax{height:auto;margin-top:3px;align-items:start}
+.pax .pl,.pax .pf{height:16px;border-top:1px solid var(--ink2)}
+.pax em{position:absolute;top:0;font-style:normal;font-size:9.5px;color:var(--ink2);line-height:1;padding-top:4px;transform:translateX(50%)}
+.pax .pf em{transform:translateX(-50%)}
+.pax em::before{content:"";position:absolute;top:-1px;left:50%;height:3px;border-left:1px solid var(--ink2)}
+.pax .pk{font-size:9.5px;line-height:1.15;padding-top:2px}
+.pyr .pr:not(.pax),.ffbars .fb,.ffacs [data-tip]{cursor:default}
 .ffbars{display:grid;gap:5px}
 .fb{display:grid;grid-template-columns:118px minmax(0,1fr) 46px;align-items:center;gap:8px;font-size:12px}
 .fbl{line-height:1.2}
@@ -736,3 +743,19 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--blue);outline-offset:
 .bsw .lg[data-bk]:hover{background:var(--tint)}
 .bsw .lg.hid{color:#A5AFB9;text-decoration:line-through}
 .bsw .lg.hid i{opacity:.25}
+
+.faradj{margin:2px 0 8px}
+.faradj[hidden]{display:none}
+.fahd{display:flex;justify-content:space-between;gap:6px;font-size:12px;color:var(--ink2)}
+.fahd b{color:var(--ink);white-space:nowrap}
+#faR{width:100%;margin:6px 0 4px}
+.farow{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.faradjn{font-size:12px;line-height:1.5;background:#FFF7E0;border:1px solid #EBD9A6;border-radius:4px;padding:6px 8px;margin:0 0 8px}
+.faradjn .link{font-size:inherit}
+.zct{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;margin:0 0 8px;padding-bottom:7px;border-bottom:1px solid var(--hair)}
+.zct>span{width:100%;color:var(--ink2);font-size:11.5px}
+.zct label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.zct label.pend{color:var(--ink2);cursor:default}
+.zct small{font-size:10.5px;color:var(--ink2);font-style:italic}
+#hint button.extb{border:0;background:none;padding:0 1px;cursor:pointer;line-height:0;vertical-align:middle}
+#hint button.extb:hover .rb{outline:2px solid #fff;outline-offset:1px}

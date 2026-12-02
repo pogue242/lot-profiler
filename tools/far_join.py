@@ -21,8 +21,8 @@ def category(fdiff, fstd, status):
     fc[ok & (fdiff > 2)] = 0
     fc[ok & (fdiff <= 2) & (fdiff >= 1)] = 1
     fc[ok & (fdiff < 1) & (fdiff >= 0.25)] = 2
-    fc[ok & (fdiff < 0.25) & (fdiff >= -0.1)] = 3
-    fc[ok & (fdiff < -0.1)] = 4
+    fc[ok & (fdiff < 0.25) & (fdiff >= 0)] = 3
+    fc[ok & (fdiff < 0)] = 4
     fc[ok & (fstd <= 0)] = 5
     fc[status == STATUS.index("not_modeled")] = 7
     fc[status == STATUS.index("not_rated")] = 6
@@ -97,7 +97,7 @@ def main():
     else: fdiff = (fstd - bfar).astype(np.float32)
     if "far_cat" in df.columns:
         fc = np.full(n, 255, np.uint8)
-        fc[idx] = df.far_cat.map({k: i for i, k in enumerate(L.FAR_CATS)}).fillna(255).astype(np.uint8).to_numpy()
+        fc[idx] = df.far_cat.map({**{k: i for i, k in enumerate(L.FAR_CATS)}, "Near FAR limit": 3}).fillna(255).astype(np.uint8).to_numpy()
     else:
         fc = category(fdiff.astype(np.float64), fstd, status)
     sections.update({"status": status, "fc": fc, "fdiff": fdiff})

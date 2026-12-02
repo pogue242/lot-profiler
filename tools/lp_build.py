@@ -12,7 +12,7 @@ LAND_USE = ["1-2 family", "Multifamily walk-up", "Multifamily elevator",
             "Parking", "Vacant land", "Other/unknown"]
 UNIT_BUCKETS = ["1 unit", "2 units", "3 units", "4 units", "5-9 units", "10-19 units",
                 "20-49 units", "50-99 units", "100+ units"]
-FAR_CATS = ["High unused FAR", "Moderate unused FAR", "Low unused FAR", "Near FAR limit",
+FAR_CATS = ["High unused FAR", "Moderate unused FAR", "Low unused FAR", "Near or at FAR limit",
             "Over modeled FAR", "Use not allowed / no modeled FAR", "Excluded: park/transit/open space"]
 
 def land_use_index(code):

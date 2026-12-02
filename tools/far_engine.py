@@ -164,7 +164,7 @@ def main():
         lu = str(at.LandUse).zfill(2) if at.LandUse not in (None, "") and not pd.isna(at.LandUse) else ""
         use = USE.get(lu, "none")
         rec = {"bbl": bbl, "far_use": USE_LABEL[use], "far_std": np.nan, "far_res": np.nan, "far_comm": np.nan, "far_cf": np.nan,
-               "far_status": "modeled", "far_zc": "", "far_trace": "", "split_shares": "", "wide_share": np.nan, "far_note": ""}
+               "far_diff": np.nan, "far_status": "modeled", "far_zc": "", "far_trace": "", "split_shares": "", "wide_share": np.nan, "far_note": ""}
         r0 = zgroups.get(bbl)
         if r0 is None or zs[r0[0]:r0[1]].sum() < 0.5:
             rec.update(far_status="not_modeled", far_zc="Not yet modeled", far_note="no zoning district covers the lot"); out.append(rec); continue
@@ -247,11 +247,14 @@ def main():
         if unres > 0.01: pn.append(f"{unres:.0%} of the lot is near a street whose mapped width is unclear in the DCM")
         if len(FALLBACK) > nfb: pn.append(f"{', '.join(sorted(set(FALLBACK[nfb:])))} not listed in the table; the row without the suffix is used")
         if pn: rec["far_status"] = "provisional"; rec["far_note"] = "; ".join(pn)
-        built = at.BuiltFAR if not pd.isna(at.BuiltFAR) else 0.0
-        empty = use in ("vac", "park") or (at.BldgArea or 0) == 0
+        la, ba = at.LotArea or 0, at.BldgArea or 0
+        built = ba / la if la > 0 and not pd.isna(ba) else (at.BuiltFAR if not pd.isna(at.BuiltFAR) else 0.0)
+        over = round(built - std, 9)
+        rec["far_diff"] = -over
+        empty = use in ("vac", "park") or ba == 0
         if okv < 0.5: zc = "Non-conforming use"
         elif empty: zc = "Entire FAR available"
-        elif built > std + 0.005: zc = "Non-complying (over maximum FAR)"
+        elif over > 0: zc = "Non-complying (over maximum FAR)"
         else: zc = "Within maximum FAR"
         rec["far_zc"] = zc
         out.append(rec)
