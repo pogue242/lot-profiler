@@ -2190,7 +2190,7 @@ function busTip(pt){ if (!st.B||!st.map.bus.routes||!map.getLayer("bus-line")) r
   return `<div class="tipbus">${rs.slice(0,6).map(i=>{ const r=st.B.routes[i]; return `<div>${busPill(r)} ${esc(r.name)}</div>`; }).join("")}${rs.length>6?`<div>and ${rs.length-6} more</div>`:""}</div>`; }
 function busPopup(k){ const s=st.B.stops[k], rs=s[3].map(i=>st.B.routes[i]);
   $("#maptip").hidden=true; busOpen=k;
-  openPopup([s[0],s[1]],`<div class="stpop"><h3>${esc(s[2])}</h3><div class="stmeta">Bus stop · ${rs.length} route${rs.length>1?"s":""}</div>
+  openPopup([s[0],s[1]],`<div class="stpop"><h3>${esc(s[2])}</h3><div class="stmeta">Bus stop, ${rs.length} route${rs.length>1?"s":""}</div>
     <div class="brts">${rs.map(r=>`<div>${busPill(r)} <span>${esc(r.name)}</span></div>`).join("")}</div>
     ${walkBox({ent:false,fromRow:false,go:`<button class="wgo" data-wbus="${k}">Select around this stop</button>`,bus:s[3]})}</div>`); }
 function busLineSel(ri, m){
@@ -2377,11 +2377,17 @@ function walkBox(o){
     <p class="phint">${st.addMode?"Add is on: these are added to your selections.":touchUI()?"Use the Tap menu next to ＋ Add to merge.":`Shift-click adds a selection; ${MOD}-click merges.`}</p>`;
 }
 const walkFrom=b=>{ const x=b.closest(".wbox"); return {from:x.dataset.from, m:+x.dataset.m}; };
+const ENT_NAMES={"Stair":["staircase","staircases"],"Station House":["station house","station houses"],"Elevator":["elevator","elevators"],"Escalator":["escalator","escalators"],
+  "Easement - Street":["entrance through a building","entrances through buildings"],"Easement - Passage":["passageway through a building","passageways through buildings"],
+  "Stair/Escalator":["staircase with escalator","staircases with escalators"],"Ramp":["ramp","ramps"],"Underpass":["underpass","underpasses"],"Walkway":["walkway","walkways"],
+  "Overpass":["overpass","overpasses"],"Stair/Ramp":["staircase with ramp","staircases with ramps"],"Stair/Ramp/Walkway":["staircase with ramp and walkway","staircases with ramps and walkways"]};
+const entName=(t,n=1)=>{ const x=ENT_NAMES[t], lo=String(t||"entrance").toLowerCase(); return x?x[n===1?0:1]:n===1?lo:lo+"s"; };
+const entTitle=t=>{ const x=entName(t); return x[0].toUpperCase()+x.slice(1); };
 function stationPopup(k, lngLat){
   const s=st.T.stations[k], ne=st.T.entrances.filter(e=>e.sid===s.id);
   const kinds={}; ne.forEach(e=>kinds[e.type]=(kinds[e.type]||0)+1);
   const html=`<div class="stpop"><h3>${esc(s.name)} ${s.routes.map(bullet).join("")}</h3>
-    <div class="stmeta">${esc(s.structure||"Subway")} · ${s.ada===1?"Fully accessible":s.ada===2?"Partially accessible":"Not accessible"}</div><div class="stmeta">${ne.length?`${ne.length} entrance${ne.length>1?"s":""} (${Object.entries(kinds).map(([t,c])=>`${c} ${esc(t.toLowerCase())}`).join(", ")})`:"no entrance data"}</div>
+    <div class="stmeta">${esc(s.structure||"Subway")}, ${s.ada===1?"fully accessible":s.ada===2?"partially accessible":"not accessible"}</div><div class="stmeta">${ne.length?`${ne.length} entrance${ne.length>1?"s":""} (${Object.entries(kinds).map(([t,c])=>`${c} ${esc(entName(t,c))}`).join(", ")})`:"no entrance data"}</div>
     ${walkBox({ent:ne.length>0,routes:s.routes,go:`<button class="wgo" data-wgo="${esc(s.id)}">Select around this station</button>`})}</div>`;
   openPopup(lngLat||[s.lng,s.lat], html);
 }
@@ -2398,7 +2404,7 @@ function otherPopup(k){
 }
 function entrancePopup(k, lngLat){
   const e=st.T.entrances[k], s=st.T.byId.get(e.sid);
-  openPopup(lngLat||[e.lng,e.lat], `<div class="stpop"><h3>${esc(e.type)} to ${esc(s?s.name:"")} ${(s?s.routes:[]).map(bullet).join("")}</h3>
+  openPopup(lngLat||[e.lng,e.lat], `<div class="stpop"><h3>${esc(entTitle(e.type))} to ${esc(s?s.name:"")} ${(s?s.routes:[]).map(bullet).join("")}</h3>
     <div class="stmeta">${e.entry&&e.exit?"Entry and exit":e.entry?"Entry only":"Exit only"}</div>
     ${walkBox({ent:true,fromRow:false,go:`<button class="wgo" data-went="${k}">From this entrance</button><button class="wgo sec" data-wgo="${esc(e.sid)}" data-wfrom="ent">From all its entrances</button>`})}</div>`);
 }
@@ -2566,7 +2572,7 @@ function onMove(e){
   if (sf.length){ const f=sf[0]; map.getCanvas().style.cursor="pointer"; clearHover();
     if (f.layer.id==="sub-st"){ const s=st.T.stations[f.properties.k]; tipAt(e.point,`<b>${esc(s.name)}</b> ${s.routes.map(bullet).join("")}<br>Click for walksheds`); }
     else if (f.layer.id==="sub-ost"){ const s=st.T.other[f.properties.k]; tipAt(e.point,`<b>${esc(s.name)}</b> <span class="tipln">${netPills(s)}</span>Click for a radius`); }
-    else { const en=st.T.entrances[f.properties.k]; tipAt(e.point,`<b>${esc(en.type)}</b><br>${esc(st.T.byId.get(en.sid).name)}`); }
+    else { const en=st.T.entrances[f.properties.k]; tipAt(e.point,`<b>${esc(entTitle(en.type))}</b><br>${esc(st.T.byId.get(en.sid).name)}`); }
     return; }
   const bs=busStopAt(e.point);
   if (bs.length){ const s=st.B.stops[bs[0].properties.k]; map.getCanvas().style.cursor="pointer"; clearHover(); if (popup&&popup.isOpen()&&busOpen===bs[0].properties.k){ $("#maptip").hidden=true; return; } tipAt(e.point,`<b>${esc(s[2])}</b><div class="tipbus">${s[3].slice(0,8).map(i=>busPill(st.B.routes[i])).join(" ")}${s[3].length>8?" …":""}</div>Click for a radius`); return; }
