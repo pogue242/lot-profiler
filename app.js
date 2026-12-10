@@ -1440,9 +1440,9 @@ function renderProfile(){
       prof.innerHTML=lotRecord(i);
       return; }
     st.peek=null; }
-  if (!sel){ $("#opts").hidden=true; $("#areaName").textContent="Pick an area to profile";
+  if (!sel){ $("#opts").hidden=true; $("#areaName").textContent="Selection area";
     $("#areaSub").textContent=`${fmt(P.n)} tax lots in ${(P.rel.coverage||"the release").replace(/^Five/,"five")}, MapPLUTO ${P.id}`;
-    prof.innerHTML=`<div class="empty"><b>Click any lot</b> to see its record (the pointer tool; zoom in to see lots), or switch tools: <b>Lot</b> and <b>Block</b> work like ZoLa, <b>NTAs</b> and <b>Tracts</b> pick census geographies, <b>Draw</b> traces your own boundary, and <b>Radius</b> measures from any point, subway entrance or station. <b>＋ Add</b> keeps earlier selections so you can compare them, and Ctrl+Z undoes. Search takes an address, a BBL, a borough-block-lot such as 3 5634 12, or a station name.<p><button class="link" data-guide>Open the quick guide</button></p></div>`; return; }
+    prof.innerHTML=""; return; }
   const idx=selIndices(P,sel);
   const [name,sub]=selTitle(P,sel,idx.length);
   $("#areaName").textContent=name; $("#areaSub").textContent=sub+(idx.provisional?" (checking lots on the boundary…)":"");
